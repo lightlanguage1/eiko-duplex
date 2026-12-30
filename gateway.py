@@ -9,6 +9,8 @@ from omni_client import OmniClient
 from actions import preload, resources, Tasks
 from session_journal import SessionJournal
 from system_tools import local_time
+from research_service import start_research
+from collections.abc import AsyncIterator
 
 PORT = 8797
 HOST = "127.0.0.1"
@@ -168,9 +170,19 @@ async def live(request: web.Request) -> web.WebSocketResponse:
     return socket
 
 
+async def research_lifetime(application: web.Application) -> AsyncIterator[None]:
+    """Start the library without delaying voice connections, retaining the task."""
+    pending=asyncio.create_task(start_research())
+    try:
+        yield
+    finally:
+        await pending
+
+
 if __name__ == "__main__":
     logging.basicConfig(filename="performance.log", level=logging.INFO, format="%(asctime)s %(message)s")
     application = web.Application()
+    application.cleanup_ctx.append(research_lifetime)
     application.on_startup.append(preload)
     application.router.add_get('/resources',resources)
     application.add_routes([web.get("/", home), web.get("/live", live)])

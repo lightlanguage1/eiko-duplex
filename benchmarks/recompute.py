@@ -32,10 +32,16 @@ def numbers(values: Iterable[object]) -> list[float]:
     return result
 
 
+def measurement_path(source: Path, filename: str) -> Path:
+    """Use grouped measurements and accept prior standalone exports."""
+    local=source/"benchmarks"/"local"/"results"/filename
+    return local if local.is_file() else source/filename
+
+
 def device_rows(source: Path) -> Iterable[Row]:
     """Remove absolute time and assign local acquisition segment indices."""
     segment, start, previous = 0, 0.0, 0.0
-    with (source / "resources.csv").open(encoding="utf-8-sig", newline="") as stream:
+    with measurement_path(source,"resources.csv").open(encoding="utf-8-sig", newline="") as stream:
         for record in csv.reader(stream):
             stamp, device, memory, usage, power, system = numbers(record)
             if device not in DEVICES or usage > 100 or stamp < previous:
@@ -67,7 +73,7 @@ def unit_rows(source: Path) -> Iterable[Row]:
 def replay_rows(source: Path) -> Iterable[Row]:
     """Keep six whitelisted timings, never conversation text."""
     for case, name in enumerate(("voice", "screen"), 1):
-        report = json.loads((source / f"{name}-result.json").read_text(encoding="utf-8-sig"))
+        report = json.loads(measurement_path(source,f"{name}-result.json").read_text(encoding="utf-8-sig"))
         yield [case, *numbers(report[key] for key in TIMINGS)]
 
 

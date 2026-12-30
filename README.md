@@ -4,7 +4,7 @@
 
 在一台 Windows 电脑上，用 **RTX 3080 20 GiB + RTX 2080 Ti 22 GiB** 运行 MiniCPM-o 5.5 Q4_K_M。客户端可以边听边说、打断播报、观察已打开的窗口。语音与视觉推理走本机回环地址。收到明确指令后直接执行工具，可随时取消。
 
-[双卡引擎补丁](patches/README.md) · [完整架构](docs/architecture.md) · [实测与复算](benchmarks/README.md) · [桌面实验及失败记录](benchmarks/desktop.md) · [会话日志](session_journal.md)
+[双卡引擎补丁](patches/README.md) · [完整架构](docs/architecture.md) · [实测与复算](benchmarks/README.md) · [桌面实验及失败记录](benchmarks/desktop.md) · [会话日志](docs/session_journal.md)
 
 ## 如何分配两张卡
 
@@ -127,5 +127,11 @@ python benchmarks/recompute.py
 
 - 原生客户端进入对话后默认跟随可读取的前台窗口。右键可停止观察。指定窗口后只跟踪该目标。UI 自动化不能识别所有自绘敏感区域，处理隐私内容前先关闭观察。
 - 只在自己授权的环境使用。模型可能识别错误或在没有证据时给出错误结论。操作回执应以应用实际状态为准。桌面操作建议先用非关键数据。
-- [会话日志](session_journal.md) 保存在本机，文字和操作日志可能包含敏感信息。原声默认关闭。仓库不包含真实用户的录音、聊天截图、私人日志、模型文件或 WSL 磁盘。
+- [会话日志](docs/session_journal.md) 保存在本机，文字和操作日志可能包含敏感信息。原声默认关闭。仓库不包含真实用户的录音、聊天截图、私人日志、模型文件或 WSL 磁盘。
 - 上游 [llama.cpp-omni](https://github.com/tc-mb/llama.cpp-omni) 与控件映射代码保留各自的 [引擎许可](patches/LICENSE.llama.cpp-omni) 和 [OpenSkydive 许可](skydive/LICENSE)。模型由其发布方单独许可。
+
+## 一起启动
+
+运行原生助手时，网关会同时检查本地知识库服务并在缺失时使用研究项目原有虚拟环境启动它。已有进程直接复用。助手、研究地图和本地对话分别使用本机 8797、8796/map 和 8796/。双卡引擎使用 19095。资料库查询无需另开阅读器，不会额外加载第二个聊天模型。
+
+正式回归在 tests，测量样本和结果在 benchmarks/local，构建日志在 logs/build。一次性脚本、截图和语音测试输出不保留。

@@ -14,11 +14,17 @@ HOST = "127.0.0.1:8797"
 FRAME = 32000
 WAV_RATE = 24000
 MAX_UNITS = 35
+LOCAL = Path(__file__).resolve().parent / "benchmarks" / "local"
+INPUTS = LOCAL / "inputs"
+RESULTS = LOCAL / "results"
 
 
 def recording(name: str) -> bytes:
     """Load known local 16 kHz spoken input."""
-    with wave.open(name + ".wav") as source:
+    if Path(name).name != name:
+        raise ValueError("Use a recording name only")
+    folder = INPUTS
+    with wave.open(str(folder / (name + ".wav"))) as source:
         assert source.getparams()[:3] == (1, 2, 16000)
         return source.readframes(source.getnframes())
 
@@ -31,7 +37,7 @@ def encoded(payload: bytes) -> str:
 async def send_frames(socket, name: str, start: float) -> None:
     """Pace at one second per frame including silence while the model is speaking."""
     audio = recording(name)
-    image = encoded(Path("sample.jpg").read_bytes()) if name == "screen" else ""
+    image = encoded((INPUTS / "sample.jpg").read_bytes()) if name == "screen" else ""
     for i in range(MAX_UNITS):
         await asyncio.sleep(max(0, start + i + 1 - time.perf_counter()))
         frame = audio[i * FRAME:(i + 1) * FRAME].ljust(FRAME, b"\0")
@@ -94,12 +100,13 @@ async def measure(name: str) -> None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
     reply["duration"] = sum(map(len, audio)) / WAV_RATE / 2
-    if audio:
-        save_audio(name + "-answer.wav", audio)
+    if audio and "--keep-audio" in sys.argv:
+        save_audio(str(RESULTS / (name + "-answer.wav")), audio)
     summary = json.dumps(reply, ensure_ascii=False, indent=2)
-    Path(name + "-result.json").write_text(summary, encoding="utf-8")
+    (RESULTS / (name + "-result.json")).write_text(summary, encoding="utf-8")
     print(summary, flush=True)
 
 
 if __name__ == "__main__":
+    RESULTS.mkdir(parents=True,exist_ok=True)
     asyncio.run(measure(sys.argv[1]))

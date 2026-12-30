@@ -70,7 +70,7 @@ Token2Wav: vocoder using cuda:1
 
 ## 自己采集
 
-请在没有其他通话时执行。准备一段 16 kHz 单声道 16 位 PCM 的 voice.wav。图文回放还需 screen.wav 与 sample.jpg，保持同一张静态图。录音只用普通问答，避免触发有副作用的工具。回放脚本会写入同名前缀的回答和计时文件。
+请在没有其他通话时执行。在 benchmarks/local/inputs 下准备一段 16 kHz 单声道 16 位 PCM 的 voice.wav。图文回放还需 screen.wav 与 sample.jpg，保持同一张静态图。录音只用普通问答，避免触发有副作用的工具。回放脚本会在 benchmarks/local/results 写入计时结果。仅在明确要求保留音频时使用 --keep-audio。
 
 ```powershell
 # 第一个终端
@@ -81,7 +81,7 @@ python measure.py screen
 python benchmarks/recompute.py
 ```
 
-monitor.py 追加至 resources.csv。最后一条命令默认复算已提交的历史 CSV。要导出自己的测量结果，参看 [数据说明](../benchmarks/README.md)。记录首音时应同时保留会话准备时间、输入长度、音频包首次到达时间和播放缓冲，避免把冷启动混进对话延迟。
+monitor.py 追加至 benchmarks/local/results/resources.csv。最后一条命令默认复算已提交的历史 CSV。要导出自己的测量结果，参看 [数据说明](../benchmarks/README.md)。记录首音时应同时保留会话准备时间、输入长度、音频包首次到达时间和播放缓冲，避免把冷启动混进对话延迟。
 
 ## 双卡长通话与复用
 
