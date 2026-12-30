@@ -1,6 +1,41 @@
 --- a/tools/omni/omni.cpp
 +++ b/tools/omni/omni.cpp
-@@ -6168,6 +6168,15 @@
+@@ -4505,5 +4505,6 @@
+             int tracked = 0;
+             for (const auto & f : ctx_omni->canvas_feeds) tracked += f.length();
+-            const int gap = current_cache_len - tracked;
++            // Canvas images share positions. Compare physical KV cells on both sides.
++            const int gap = current_cache_len - omni_kv_gap(ctx_omni) - tracked;
+             if (gap > 0) {
+                 OmniCanvasFeed feed;
+@@ -5725,5 +5726,12 @@
+     const int units_before     = (int) ctx_omni->unit_history.size();
+ 
+-    if (units_before <= cfg.context_max_units) return false;
++    // Reserve 1/8 for the next media unit, tool payloads and generation.
++    const int high_water = ctx_omni->n_ctx_llm - ctx_omni->n_ctx_llm / 8;
++    const auto needs_slide = [&]() {
++        const int units = (int)ctx_omni->unit_history.size();
++        const int live = get_cache_length(ctx_omni) - omni_kv_gap(ctx_omni);
++        return units > cfg.context_max_units || (ctx_omni->fc_mode && units > 1 && live >= high_water);
++    };
++    if (!needs_slide()) return false;
+ 
+     // Python _kv_surgery_ready
+@@ -5752,10 +5760,10 @@
+     }
+ 
+-    print_with_timestamp("[SW] KV_SURGERY TRIGGERED: units=%d > max_units=%d, cache=%d prv_kv=%d\n",
++    print_with_timestamp("[SW] KV_SURGERY TRIGGERED: units=%d max_units=%d, cache=%d prv_kv=%d\n",
+                          units_before, cfg.context_max_units, cache_len_before,
+                          ctx_omni->ctx_previous_content_length);
+ 
+     int dropped_count = 0;
+-    while ((int) ctx_omni->unit_history.size() > cfg.context_max_units) {
++    while (needs_slide()) {
+         if (!sliding_window_drop_next_unit_kv_surgery(ctx_omni)) break;
+         dropped_count++;
+@@ -6168,6 +6176,15 @@
      llama_numa_init(params->numa);
      
      llama_model_params model_params = common_model_params_to_llama(*params);
@@ -16,7 +51,7 @@
      model_params.partial_load = true;  // TTS GGUF contains extra tensors (emb_code, head_code, projector_*) beyond standard llama
      model_params.moe_slot_bank = 0;
  
-@@ -13892,6 +13901,7 @@
+@@ -13892,6 +13909,7 @@
      float p_speak  = -1.0f;
      int   decision = 0;
  
@@ -24,7 +59,7 @@
      o5_window_reset_gen(ctx_omni);
  
      for (int j = 0; j < max_new; j++) {
-@@ -13967,12 +13977,20 @@
+@@ -13967,12 +13985,20 @@
          free(hidden);
      }
  

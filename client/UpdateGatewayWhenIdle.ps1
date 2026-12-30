@@ -29,7 +29,7 @@ function Get-EngineIdentity {
     $location=& wsl.exe -d SML-Omni -- readlink "/proc/$EngineId/cwd"
     $binary=& wsl.exe -d SML-Omni -- readlink "/proc/$EngineId/exe"
     $arguments=& wsl.exe -d SML-Omni -- ps -p "$EngineId" -o args=
-    if (!$directory -or $location -ne $directory -or $binary -ne '/opt/build/bin/llama-omni-server' -or
+    if (!$directory -or $location -ne $directory -or $binary -notmatch '^/opt/build/bin/llama-omni-server( \(deleted\))?$' -or
         $arguments -notmatch 'MiniCPM-o-5_5-Q4_K_M\.gguf .*--port 19095\b') {throw 'Unknown engine'}
     $entry=& wsl.exe -d SML-Omni -- cat /proc/net/tcp | Where-Object {$_ -match '0100007F:4A97\s+\S+\s+0A\s'}
     if (!$entry) {throw 'No engine listener'}

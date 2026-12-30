@@ -20,6 +20,7 @@ EIKO_BUILD_JOBS=4 bash build-engine.sh
 
 | 位置 | 改动 | 观测或限制 |
 |---|---|---|
+| tools/omni/omni.cpp | 图像帧共享位置，音频补齐按实际 KV 格数计算。工具模式达到 7/8 容量或超过单元上限时尝试滚动 | 保留画布与缓存一致性检查，日志检索 KV_SURGERY DONE、MISMATCH 及 kv_surgery: canvas track |
 | tools/omni/omni.cpp | SML_TTS_GPU=0 或 1 时，TTS 自回归模型独占一个逻辑设备，不沿用语言模型的分层比例 | 启动日志检索 SML speech model。这里只设设备位置，显存仍与其他模块共享 |
 | tools/server/ws_handler.cpp | SML_TOKEN2WAV_DEVICE 指定声码转换设备，例如 cuda:1 | 未设置时沿用上游 gpu:0。检索 SML Token2Wav device |
 | tools/server/ws_handler.cpp | omni 语音块允许附带零或一帧画面 | 允许关闭视频后继续通话。多帧仍拒绝，上游报错文本仍写 exactly 1 |
