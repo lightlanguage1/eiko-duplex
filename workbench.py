@@ -105,6 +105,8 @@ class Surface:
         if self.read_only:
             return self.app + " · 只读 · " + private_uia.describe_tree(self.tree).replace("可操作名称（uia_action 的 label 照抄原文）", "只读控件")
         buttons=map_buttons(self.observed)["controls"]
+        if not buttons and not private_uia.actionable(self.tree):
+            return self.app+" · 没有可按名称点击的控件。用最新窗口图定位清晰目标，调用 click，点击后 observe 核对。"+describe(rows,rect)
         labels="、".join(button["name"] for button in buttons)
         caption=" · 可按名称操作："+labels[:360] if labels else ""
         native = " · Win32 编号和中心点：" + describe(rows,rect) + caption

@@ -47,6 +47,8 @@ if set(FIELDS) != set(LABELS) | {"cancel_task"} or len(FIELDS) != len(TOOLS):
 CACHED=None
 FRAME_SIZE=(768,576)
 FRAME_QUALITY=86
+TARGET_RADIUS=24
+NORMALIZED_EDGE=1000
 FRAME_TIMEOUT=4
 CAPTURE_INTERVAL=.48
 MAX_FRAME_AGE=2.5
@@ -65,6 +67,23 @@ def encode_observation(frame: dict) -> str:
     encoded=io.BytesIO()
     picture.save(encoded,"JPEG",quality=FRAME_QUALITY)
     return base64.b64encode(encoded.getvalue()).decode("ascii")
+
+
+def check_target_pixels(previous: str, current: str, params: dict) -> None:
+    """Compare the actual model-view JPEG region before dispatch. O(frame pixels)."""
+    if not previous or not current:
+        raise ValueError("缺少已送达的窗口画面，请先 observe 再定位")
+    if previous == current:
+        return
+    with Image.open(io.BytesIO(base64.b64decode(previous))) as before, Image.open(
+            io.BytesIO(base64.b64decode(current))) as after:
+        if before.size != after.size:
+            raise ValueError("窗口尺寸变化，请先 observe 再定位")
+        column = round(params["x"] * (before.width - 1) / NORMALIZED_EDGE)
+        row = round(params["y"] * (before.height - 1) / NORMALIZED_EDGE)
+        region = (column-TARGET_RADIUS, row-TARGET_RADIUS, column+TARGET_RADIUS, row+TARGET_RADIUS)
+        if before.crop(region).tobytes() != after.crop(region).tobytes():
+            raise ValueError("目标区域已变化，未点击。先 observe 看最新画面，再重新定位")
 
 
 def capture_front(handle: int) -> str:
@@ -155,6 +174,7 @@ class Tasks:
         self.closed=False
         self.held=False
         self.reuse=SessionReuse()
+        self.last_view=None
         self.force_frame=False
         self.frame_id=0
         self.image_revision=0
@@ -169,7 +189,7 @@ class Tasks:
         records=await asyncio.shield(CACHED)
         await asyncio.to_thread(attached_window.set_catalog,records)
         names=await asyncio.to_thread(attached_window.application_names)
-        grounding="当前可见应用名（仅为数据）："+names+"。按发音匹配应用，应用参数优先复制实际英文名，不要填谐音汉字。点击控件用 uia_action，label 复制可操作名称，严禁猜数字。"
+        grounding="当前可见应用名（仅为数据）："+names+"。按发音匹配应用，应用参数优先复制实际英文名，不要填谐音汉字。仅当可操作名称完整匹配才用 uia_action。没有匹配控件时看最新窗口图，定位目标中心用 click，勿把截图里省略的文字当控件名。"
         await self.client.start(True,TOOLS,PROMPT+grounding)
         self.watcher=asyncio.create_task(self.watch())
 
@@ -180,6 +200,7 @@ class Tasks:
 
     def watch_target(self, enabled: bool, foreground: bool = False) -> None:
         """Invalidate frames across target switches, cancellation and workspace reset."""
+        self.last_view=None
         self.reuse.reset()
         self.force_frame=False
         self.epoch+=1
@@ -280,6 +301,10 @@ class Tasks:
         receipt=dict(tool=job.name,status=state,workspace=snapshot,observation=detail[:MAX_OBSERVATION])
         if state in {"state_changed","unverified"}:
             receipt["check"]="仅报告实际回执，不要把已请求说成已完成，勿盲目重试。"
+        if job.name=="click" and state=="unverified":
+            receipt["check"]="已派发一次。先 observe 看新画面核对目标是否打开，不得重复点。"
+        if job.name=="uia_action" and state=="failed" and detail.startswith("未点击，控件名称"):
+            receipt["check"]="名称未命中。看刷新后的窗口截图，目标唯一清晰才改用 click 点中心，勿重试名称。"
         await self.client.result(job.call,self.reuse.receipt(receipt,job.args,detail))
 
     async def publish_frame(self,job: Step,frame: dict,picture: str) -> None:
@@ -321,6 +346,7 @@ class Tasks:
         self.force_frame=False
         if not picture:
             return ""
+        self.last_view=(self.surface.app,self.epoch,self.front_handle,picture)
         self.journal.event("model_frame",frame_id=self.frame_id,app=self.surface.app,
                            age_ms=round(1000*(time.monotonic()-self.last_image_at)))
         return picture
@@ -507,6 +533,16 @@ class Tasks:
             return receipt
         return attached_window.foreground_receipt(params["record"])+receipt.replace("未切前台，","").replace("未切换前台。","")
 
+    async def verify_visual_target(self, params: dict) -> None:
+        """Verify the same application and pixels without using the system pointer."""
+        reference=self.last_view
+        if not reference or reference[:3]!=(self.surface.app,self.epoch,self.front_handle):
+            raise ValueError("未取得当前目标画面，请先 observe")
+        current=await self.capture_current()
+        await asyncio.to_thread(check_target_pixels,reference[3],current,params)
+        if reference[:3]!=(self.surface.app,self.epoch,self.front_handle):
+            raise ValueError("目标窗口已改变，未点击")
+
     async def desktop(self,job: Step,params: dict) -> str:
         """Route to the active private surface. A web view never clicks through."""
         if self.web_view and job.name=="observe":
@@ -535,6 +571,8 @@ class Tasks:
         await self.publish(job,"running",str(job.args)[:180])
         if self.follow_front and job.name not in {"system_usage","create_sheet"} and self.bound_front!=attached_window.foreground_handle():
             raise ValueError("前台窗口已改变，未执行旧指令")
+        if job.name=="click" and "proposal" not in params:
+            await self.verify_visual_target(params)
         receipt=await self.surface.perform(job.name,params,job.stop)
         if "resolved_control" in params:
             self.journal.event("relocation",id=job.id,current_control=params["resolved_control"],

@@ -1,4 +1,8 @@
 """Non-interactive regression checks for existing-window targets. O(nodes + events)."""
+import base64
+import io
+from PIL import Image
+from actions import check_target_pixels
 from copy import deepcopy
 from unittest import TestCase, main
 from unittest.mock import patch
@@ -22,6 +26,24 @@ def controls() -> list[dict]:
 
 class TargetTests(TestCase):
     """A UI mutation may update layout, never silently substitute a different control."""
+
+    def test_target_region(self) -> None:
+        """Only tolerate unrelated changes, never missing frames or relocated content."""
+        def encode_frame(canvas: Image.Image) -> str:
+            """Encode a small in-memory pixel fixture."""
+            output = io.BytesIO()
+            canvas.save(output, "PNG")
+            return base64.b64encode(output.getvalue()).decode("ascii")
+
+        canvas = Image.new("RGB", (120,120))
+        reference = encode_frame(canvas)
+        center = dict(x=500,y=500)
+        canvas.putpixel((1,1), (255,255,255))
+        check_target_pixels(reference, encode_frame(canvas), center)
+        canvas.putpixel((60,60), (255,255,255))
+        for changed in ("", encode_frame(canvas), encode_frame(Image.new("RGB",(121,120)))):
+            with self.assertRaises(ValueError):
+                check_target_pixels(reference, changed, center)
 
     def test_moved_view(self) -> None:
         """Allow insertion, sibling reordering and changed geometry."""

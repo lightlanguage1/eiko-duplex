@@ -3,7 +3,7 @@ param([Parameter(Mandatory=$true)][int]$GatewayId,[switch]$CheckOnly,[int]$Engin
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $target=Get-CimInstance Win32_Process -Filter "ProcessId=$GatewayId"
-if (!$target -or $target.CommandLine -notmatch 'python.exe"? -B gateway\.py$') {throw "Unexpected gateway"}
+if (!$target -or $target.CommandLine -notmatch 'python.exe"? -B gateway\.py\s*$') {throw "Unexpected gateway"}
 $python=$target.ExecutablePath
 Set-Location $root
 & $python -B -c "import gateway,actions;print('Registered tools:',len(actions.TOOLS))"
