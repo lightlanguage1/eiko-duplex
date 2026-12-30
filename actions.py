@@ -11,6 +11,10 @@ import secrets
 import threading
 import time
 import attached_window
+import shell_tools
+import system_tools
+import device_tools
+import file_tools
 from session_journal import SessionJournal
 from functools import partial
 
@@ -35,6 +39,10 @@ LABELS.update(artifacts.LABELS,plan="任务计划",workspace="查看工作区",p
               read_page="浏览页面",follow_link="打开链接")
 LABELS.update(dynamic_web.LABELS,web_open="打开动态网站",uia_action="操作应用控件")
 DYNAMIC=set(dynamic_web.LABELS)|{"web_open"}
+SYSTEM_LABELS = {**system_tools.LABELS, **file_tools.LABELS, **device_tools.LABELS}
+LABELS.update(SYSTEM_LABELS)
+if set(FIELDS) != set(LABELS) | {"cancel_task"} or len(FIELDS) != len(TOOLS):
+    raise RuntimeError("工具定义与执行入口不一致")
 CACHED=None
 FRAME_SIZE=(768,576)
 FRAME_QUALITY=86
@@ -249,12 +257,14 @@ class Tasks:
 
     async def report(self, job: Step, state: str, detail: str) -> None:
         """Send model and user the same verified state, separated from untrusted content."""
-        if job.name in {"open_app","inspect_window"} and state!="cancelled":
+        if job.name in {"open_app","inspect_window","open_start_menu","open_settings","show_in_explorer"} and state!="cancelled":
             mode=("foreground" if self.follow_front else "window") if self.watch_enabled else "off"
             await self.send(dict(type="view",mode=mode))
         if job.name in {"uia_action","click","press_button"} and state=="done":
             state="state_changed" if "目标状态变化：" in detail.partition("。核对画面")[0] else "unverified"
-        if state=="unverified":
+        if state=="done" and job.name in {"open_settings","show_in_explorer","open_app"} and detail.startswith("已请求"):
+            state="unverified"
+        if state=="unverified" and self.surface.app:
             self.await_observation.add(self.surface.app)
         if state in {"done","state_changed"} and job.name in {"open_app","inspect_window","observe","uia_action"}:
             self.await_observation.discard(self.surface.app)
@@ -267,7 +277,7 @@ class Tasks:
         await self.send(dict(type="workspace",**snapshot))
         receipt=dict(tool=job.name,status=state,workspace=snapshot,observation=detail[:MAX_OBSERVATION])
         if state in {"state_changed","unverified"}:
-            receipt["check"]="核对目标是否达到。结果不明确请 observe，禁止盲目重按。"
+            receipt["check"]="仅报告实际回执，不要把已请求说成已完成，勿盲目重试。"
         await self.client.result(job.call,json.dumps(receipt,ensure_ascii=False))
 
     async def publish_frame(self,job: Step,frame: dict,picture: str) -> None:
@@ -384,13 +394,43 @@ class Tasks:
         return view[1]
 
     async def search_catalog(self,query: str) -> str:
-        """Enumerate existing windows without launching applications."""
-        return await asyncio.to_thread(attached_window.list_windows,query)
+        """Return live matches and trusted installation records independently."""
+        records=await asyncio.shield(CACHED)
+        live=await asyncio.to_thread(attached_window.list_windows,query)
+        installed=await asyncio.to_thread(shell_tools.find_installed,query,records) if query else ""
+        return "窗口："+live+("。已安装："+installed if installed else "")
+
+    async def system_action(self, job: Step, params: dict) -> str:
+        """Route typed OS operations; never pass model strings to a shell."""
+        name=job.name
+        if name=="get_local_time":
+            return system_tools.local_time()
+        if name in {"open_settings","open_start_menu","show_in_explorer"}:
+            self.reset_target()
+        if name in file_tools.LABELS:
+            reason=await asyncio.to_thread(file_tools.approve_reason,name,params)
+            await self.authorize(job,reason)
+        if job.stop.is_set():
+            raise InterruptedError("操作已取消")
+        await self.publish(job,"running",LABELS[name])
+        if name in device_tools.LABELS:
+            return await asyncio.to_thread(device_tools.perform,name,params,job.stop)
+        if name in file_tools.LABELS:
+            return await asyncio.to_thread(file_tools.perform,name,params,job.stop)
+        if name=="window_state":
+            return await asyncio.to_thread(system_tools.change_window,params["app"],params["action"],job.stop)
+        if name=="open_settings":
+            return await asyncio.to_thread(system_tools.open_settings,params["page"],job.stop)
+        if name=="open_start_menu":
+            return await asyncio.to_thread(shell_tools.open_start_menu,job.stop)
+        raise ValueError("系统操作未注册")
 
     async def perform(self,job: Step) -> str:
         """Model picks each step based on the previous observation."""
         validate(job.name,job.args)
         params=job.args.copy()
+        if job.name in SYSTEM_LABELS:
+            return await self.system_action(job,params)
         if job.name in DYNAMIC or (job.name=="observe" and self.dynamic):
             return await self.dynamic_page(job)
         if job.name=="plan":
@@ -419,19 +459,39 @@ class Tasks:
     async def missing_target(self, reason: str) -> ValueError:
         """Recover from a missed name by showing available real application spellings."""
         names=await asyncio.to_thread(attached_window.application_names)
-        return ValueError(reason+" 可选应用："+names+"。先按发音选实际名称，不要猜编号。")
+        return ValueError(reason+" 可见窗口："+names+"。可用 find_apps 查安装名，不要猜编号。")
 
-    async def select_window(self, job: Step, params: dict) -> str:
-        """Foreground and background commands share observation, but only one activates."""
-        activate=job.name=="open_app"
-        if not activate and not self.view_allowed:
-            raise ValueError("已停止观察窗口，请在客户端开启跟随窗口")
+    def reset_target(self) -> None:
+        """Revoke the previous UI binding before changing the destination."""
         self.watch_target(False)
         self.surface.clear_selection()
         self.web_view=None
         self.dynamic=False
+        self.bound_front=self.front_handle=0
+
+    async def select_window(self, job: Step, params: dict) -> str:
+        """Select a typed shell operation, foreground request or background observation."""
+        activate=job.name=="open_app"
+        if not activate and not self.view_allowed:
+            raise ValueError("已停止观察窗口，请在客户端开启跟随窗口")
+        self.reset_target()
+        key=catalog.normalize_name(params["app"])
+        if activate and shell_tools.is_start_menu(key):
+            return await asyncio.to_thread(shell_tools.open_start_menu,job.stop)
+        if activate and key in system_tools.SETTINGS_NAMES:
+            return await asyncio.to_thread(system_tools.open_settings,"主页",job.stop)
+        if activate and key in system_tools.EXPLORER_NAMES:
+            return await asyncio.to_thread(system_tools.open_explorer,job.stop)
+        return await self.bind_application(job,params,activate)
+
+    async def bind_application(self, job: Step, params: dict, activate: bool) -> str:
+        """Never launch an application in response to an inspection request."""
         try:
-            record=await asyncio.to_thread(attached_window.resolve_window,params["app"],include_minimized=activate)
+            if activate:
+                records=await asyncio.shield(CACHED)
+                record=await asyncio.to_thread(shell_tools.resolve_or_launch,params["app"],records,job.stop)
+            else:
+                record=await asyncio.to_thread(attached_window.resolve_window,params["app"])
         except ValueError as error:
             raise await self.missing_target(str(error)) from error
         await self.publish(job,"running",record["name"])
@@ -577,7 +637,22 @@ class Tasks:
         self.journal.event("tool",id=job.id,name=job.name,arguments=job.args,revision=job.revision)
         self.jobs[job.id]=job
         await self.publish(job,"pending","准备执行 · "+str(job.args)[:150])
-        self.schedule(self.run(job))
+        if name=="get_local_time":
+            self.schedule(self.report_clock(job))
+        else:
+            self.schedule(self.run(job))
+
+    async def report_clock(self,job: Step) -> None:
+        """Time queries do not wait for desktop authorization or application startup."""
+        try:
+            detail=await self.perform(job)
+            if not job.stop.is_set() and not self.closed:
+                self.journal.event("clock",id=job.id,result=detail)
+                await self.report(job,"done",detail)
+        except ValueError as error:
+            await self.report(job,"failed",str(error))
+        finally:
+            self.jobs.pop(job.id,None)
 
     async def reset(self) -> None:
         self.abort_all()

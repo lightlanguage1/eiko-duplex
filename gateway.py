@@ -8,6 +8,7 @@ from aiohttp import web, WSMsgType
 from omni_client import OmniClient
 from actions import preload, resources, Tasks
 from session_journal import SessionJournal
+from system_tools import local_time
 
 PORT = 8797
 HOST = "127.0.0.1"
@@ -71,7 +72,7 @@ async def collect_media(socket: web.WebSocketResponse, client: OmniClient, jobs:
             text=frame.get("text","")
             if isinstance(text,str) and 0<len(text.strip())<=1000:
                 jobs.held=False
-                await client.notify("用户本人在聊天框输入，请正常回答或调用工具："+text.strip())
+                await client.notify(f"本机时间 {local_time()}。用户本人在聊天框输入："+text.strip())
             continue
         if frame["type"] in ("barge","interrupt"):
             await handle_interrupt(frame,client,jobs)

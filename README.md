@@ -93,7 +93,7 @@ EIKO_DISTRO 填自己的 WSL2 发行版名称。客户端会检测本地服务�
 Invoke-RestMethod http://127.0.0.1:19095/health
 Invoke-RestMethod http://127.0.0.1:19095/live
 Invoke-RestMethod http://127.0.0.1:8797/resources
-python -B test_window_binding.py
+python -B -m unittest discover
 python benchmarks/recompute.py
 ```
 
@@ -103,11 +103,25 @@ python benchmarks/recompute.py
 
 | 说法 | 工具 | 实际效果 |
 |---|---|---|
-| 打开 QQ、显示 QQ、切到 QQ | `open_app` | 恢复并显示已有窗口，尝试激活。系统不转交焦点时只提高普通窗口层级，并反馈实况。 |
+| 打开 QQ、显示 QQ、切到 QQ | `open_app` | 优先恢复已有窗口，找不到时按已安装程序的准确名称启动并尝试激活。系统不转交焦点时只提高普通窗口层级，并反馈实况。 |
 | 看看 QQ、后台查看某个窗口 | `inspect_window` | 连接已有窗口，不改变层级或输入焦点。 |
 | 看我当前页面 | `inspect_window` 的目标填“当前窗口” | 跟随当前可读取的前台页面。 |
 
-不模拟鼠标或键盘，不把普通窗口永久设为置顶。仅在托盘运行而没有可见顶层窗口的应用、尚未运行的应用不会被重复启动。Windows 可能拒绝激活请求，见 [SetForegroundWindow 文档](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setforegroundwindow)。
+不模拟鼠标或键盘，不把普通窗口永久设为置顶。后台查看不会启动程序。只驻留托盘且不支持唤醒的应用可能无法显示。Windows 可能拒绝激活请求，见 [SetForegroundWindow 文档](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setforegroundwindow)。
+
+## 系统工具
+
+| 用法 | 行为 |
+|---|---|
+| 现在几点、今天星期几 | get_local_time 在网关进程内即时读取 Windows 日期、本地时区与时间。独立于桌面操作锁，非模型推算。 |
+| 打开开始菜单 | open_start_menu 请求系统显示，再通过 IAppVisibility 核对。 |
+| 查找或打开 VS Code | find_apps 同时搜索窗口和已安装目录。open_app 只启动准确匹配且通过验证的本机 GUI 应用，不接受命令行。 |
+| 最大化、还原或最小化 | window_state 以进程和句柄复核状态。 |
+| 打开设置或资源管理器 | 预定义 Windows 设置页或资源管理器定位，不接受任意协议。 |
+| 列出、查找、读取文本、复制、改名、新建目录 | 目录浏览限定本机。内容预览和写入需确认，不覆盖已有文件。 |
+| 查设备、读音量、按百分比调节、静音 | 使用默认播放端点。语音输入与系统输出静音独立。 |
+
+本机网关运行时只会使用启动时导入的源码。更新时可在仓库根目录运行 PowerShell 脚本 `client\UpdateGatewayWhenIdle.ps1 -GatewayId <旧网关PID> -CheckOnly` 核查。去掉 -CheckOnly 后等待通话结束，核对所有者及端口，再切换网关。停止当前任务不等于结束通话。
 
 ## 使用边界
 

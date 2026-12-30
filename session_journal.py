@@ -28,7 +28,7 @@ OUTPUT = {"view","turn", "interrupted", "barged", "note", "status", "error", "re
 STATE_NAMES = {"unverified":"尚未验证", "state_changed":"状态已变", "pending": "排队", "approval": "等待确认", "running": "执行中",
                "done": "完成", "failed": "失败", "cancelled": "已取消"}
 SAFE_FIELDS = set("""
-mode id task_id tool name label revision state action app active goal next purpose phase
+percent page kind mode id task_id tool name label revision state action app active goal next purpose phase
 control x y frame_id arguments args status success elapsed_ms duration_ms wait_ms
 reason error message error_type exception verified changed target attempt role selected enabled frame age_ms
 verification relocated original_control current_control retry_count width height window hwnd view

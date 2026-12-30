@@ -67,3 +67,12 @@
 !/benchmarks/desktop.md
 !/docs/architecture.md
 !/verify_model.py
+!/system_tools.py
+!/test_system_tools.py
+!/file_tools.py
+!/test_file_tools.py
+!/shell_tools.py
+!/test_shell_tools.py
+!/device_tools.py
+!/test_device_tools.py
+!/client/UpdateGatewayWhenIdle.ps1
