@@ -1,6 +1,9 @@
 """Non-interactive regression checks for existing-window targets. O(nodes + events)."""
 from copy import deepcopy
 from unittest import TestCase, main
+from unittest.mock import patch
+import threading
+import attached_window
 
 from navigation_policy import is_navigation
 from private_uia import named_control
@@ -82,6 +85,36 @@ class TargetTests(TestCase):
         self.assertTrue(is_navigation("Button", "折叠置顶聊天，已展开"))
         for caption in ("删除", "发送", "展开并发送", "转账", "确认", ""):
             self.assertFalse(is_navigation("Button", caption))
+
+
+class ForegroundTests(TestCase):
+    """Isolate foreground policies without touching the system desktop."""
+
+    def test_cancel_before_restore(self) -> None:
+        """Cancellation must win before any activation."""
+        signal = threading.Event()
+        signal.set()
+        record = dict(hwnd=10, pid=50, path="app.exe")
+        with patch.object(attached_window,"window_record",return_value=record):
+            with self.assertRaises(InterruptedError):
+                attached_window.bring_forward(record,signal)
+
+    def test_visual_only(self) -> None:
+        """Raising the window must not be reported as keyboard focus."""
+        with patch.object(attached_window,"_window_pid",return_value=50), \
+             patch.object(attached_window,"USER") as windows, \
+             patch.object(attached_window,"in_front",return_value=True):
+            windows.GetForegroundWindow.return_value=20
+            result=attached_window.foreground_receipt(dict(hwnd=10,pid=50))
+            self.assertIn("键盘焦点未切换",result)
+
+    def test_restores_window_band(self) -> None:
+        """The stacking fallback returns normal windows to their own band."""
+        with patch.object(attached_window,"_window_pid",return_value=50), \
+             patch.object(attached_window,"USER") as windows, \
+             patch.object(attached_window,"_pinned",side_effect=[False,True,False]):
+            attached_window._raise_ordinary(dict(hwnd=10,pid=50))
+            self.assertEqual([call.args[1] for call in windows.SetWindowPos.call_args_list],[-1,-2])
 
 
 if __name__ == "__main__":

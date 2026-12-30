@@ -99,6 +99,16 @@ python benchmarks/recompute.py
 
 首次建立会话时加载模型可能耗时数分钟。检查 engine.log 中的设备记录以及 performance.log 中的单元计时。服务异常时先检查进程与端口，避免重复加载。使用自己的回放数据时参考 [架构与采集说明](docs/architecture.md)。
 
+## 前台和后台
+
+| 说法 | 工具 | 实际效果 |
+|---|---|---|
+| 打开 QQ、显示 QQ、切到 QQ | `open_app` | 恢复并显示已有窗口，尝试激活。系统不转交焦点时只提高普通窗口层级，并反馈实况。 |
+| 看看 QQ、后台查看某个窗口 | `inspect_window` | 连接已有窗口，不改变层级或输入焦点。 |
+| 看我当前页面 | `inspect_window` 的目标填“当前窗口” | 跟随当前可读取的前台页面。 |
+
+不模拟鼠标或键盘，不把普通窗口永久设为置顶。仅在托盘运行而没有可见顶层窗口的应用、尚未运行的应用不会被重复启动。Windows 可能拒绝激活请求，见 [SetForegroundWindow 文档](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setforegroundwindow)。
+
 ## 使用边界
 
 - 原生客户端进入对话后默认跟随可读取的前台窗口。右键可停止观察。指定窗口后只跟踪该目标。UI 自动化不能识别所有自绘敏感区域，处理隐私内容前先关闭观察。

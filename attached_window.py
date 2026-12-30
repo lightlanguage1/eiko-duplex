@@ -4,6 +4,7 @@ import os
 import subprocess
 import re
 import threading
+import time
 from ctypes import wintypes as win
 from pathlib import Path
 
@@ -88,9 +89,9 @@ def protected(root: int) -> bool:
     return bool(hidden.value or affinity.value)
 
 
-def visible_title(root: int) -> str:
+def visible_title(root: int, include_minimized: bool = False) -> str:
     """Retain only visible, eligible windows; never activate overlays or dialogs."""
-    if not root or not USER.IsWindowVisible(root) or USER.IsIconic(root):
+    if not root or not USER.IsWindowVisible(root) or (not include_minimized and USER.IsIconic(root)):
         return ""
     if USER.GetWindow(root, GW_OWNER) or not USER.IsWindowEnabled(root) or protected(root):
         return ""
@@ -101,9 +102,9 @@ def visible_title(root: int) -> str:
     return " ".join(title.value.split())
 
 
-def window_record(root: int) -> dict | None:
+def window_record(root: int, include_minimized: bool = False) -> dict | None:
     """Return metadata only. Discovery never reads controls or captions of child widgets."""
-    title = visible_title(root)
+    title = visible_title(root, include_minimized)
     if not title:
         return None
     owner = _window_pid(root)
@@ -121,15 +122,15 @@ def foreground_handle() -> int:
     return root if window_record(root) and USER.GetForegroundWindow() == root else 0
 
 
-def windows() -> list[dict]:
+def windows(include_minimized: bool = False) -> list[dict]:
     """Enumerate metadata in Z order from the user's default desktop only."""
     desktop = USER.GetThreadDesktop(threading.get_native_id())
     if _desktop_name(desktop).casefold() != "default":
         return []
-    return [record for root in _enumerate_windows(desktop) if (record := window_record(root))]
+    return [record for root in _enumerate_windows(desktop) if (record := window_record(root, include_minimized))]
 
 
-def search_windows(query: str, *, prefer_title: bool = True) -> list[dict]:
+def search_windows(query: str, *, prefer_title: bool = True, include_minimized: bool = False) -> list[dict]:
     """Prefer explicit handles, exact application names and exact titles over partial matches."""
     phrase = catalog.normalize_name(query)
     if phrase in CURRENT:
@@ -139,8 +140,8 @@ def search_windows(query: str, *, prefer_title: bool = True) -> list[dict]:
     if match:
         raw = match[1]
         value = int(raw, 16 if raw.startswith("0x") else 10)
-        return [row for row in windows() if row["hwnd"] == value]
-    records = windows()
+        return [row for row in windows(include_minimized) if row["hwnd"] == value]
+    records = windows(include_minimized)
     if phrase in {"", "全部", "所有窗口", "全部窗口", "*"}:
         return records
     if phrase in {"浏览器", "网页", "browser"}:
@@ -169,14 +170,14 @@ def summarize(records: list[dict]) -> str:
 
 def list_windows(query: str = "") -> str:
     """List open window metadata only."""
-    return summarize(search_windows(query, prefer_title=False))
+    return summarize(search_windows(query, prefer_title=False, include_minimized=True))
 
 
-def resolve_window(query: str) -> dict:
+def resolve_window(query: str, *, include_minimized: bool = False) -> dict:
     """Never silently pick between windows of the same application."""
     if not query.strip():
         raise ValueError("请指定窗口标题或编号")
-    records = search_windows(query)
+    records = search_windows(query, include_minimized=include_minimized)
     if len(records) == 1:
         return records[0]
     if not records:
@@ -266,5 +267,105 @@ def ensure_visible_content(handle: int) -> None:
 
 def application_names() -> str:
     """Expose executable names, never window contents or titles, as grounding vocabulary."""
-    names = {Path(row["path"]).stem for row in windows()}
+    names = {Path(row["path"]).stem for row in windows(True)}
     return "、".join(sorted(names, key=str.casefold))[:650] or "无可见窗口"
+
+SW_RESTORE = 9
+FOCUS_TIMEOUT = 0.8
+POLL_INTERVAL = 0.025
+_declare(USER, "ShowWindowAsync", win.BOOL, [win.HWND, api.c_int])
+_declare(USER, "SetForegroundWindow", win.BOOL, [win.HWND])
+
+
+def _wait_for_window(root: int, stop: threading.Event, *, restored: bool) -> bool:
+    """Wait for a restore or activation transition without taking over keyboard or mouse."""
+    deadline = time.monotonic() + FOCUS_TIMEOUT
+    while time.monotonic() < deadline:
+        if stop.is_set():
+            raise InterruptedError("切换已取消")
+        reached = not USER.IsIconic(root) if restored else USER.GetForegroundWindow() == root
+        if reached:
+            return True
+        stop.wait(POLL_INTERVAL)
+    return False
+
+
+EX_STYLE, TOPMOST_STYLE = -20, 8
+TOPMOST, ORDINARY = -1, -2
+KEEP_GEOMETRY_AND_FOCUS = 0x0001 | 0x0002 | 0x0010 | 0x0200
+_declare(USER, "GetWindowLongW", win.LONG, [win.HWND, api.c_int])
+_declare(USER, "SetWindowPos", win.BOOL,
+         [win.HWND, win.HWND, api.c_int, api.c_int, api.c_int, api.c_int, win.UINT])
+
+
+def _pinned(root: int) -> bool:
+    """Read the original window band without activating the window."""
+    return bool(USER.GetWindowLongW(root, EX_STYLE) & TOPMOST_STYLE)
+
+
+def in_front(record: dict) -> bool:
+    """Verify Z order among visible ordinary app windows, including non-automatable apps."""
+    root = record["hwnd"]
+    if _window_pid(root) != record["pid"] or not visible_title(root):
+        return False
+    desktop = USER.GetThreadDesktop(threading.get_native_id())
+    for handle in _enumerate_windows(desktop):
+        if handle == root:
+            return True
+        if not USER.IsWindowVisible(handle) or USER.IsIconic(handle) or _pinned(handle):
+            continue
+        if USER.GetWindow(handle, GW_OWNER) or protected(handle):
+            continue
+        if USER.GetWindowTextLengthW(win.HWND(handle)) > 0:
+            return False
+    return False
+
+
+def _raise_ordinary(record: dict) -> None:
+    """Move to the front of the ordinary band without transferring keyboard input."""
+    root = record["hwnd"]
+    if _pinned(root) or _window_pid(root) != record["pid"]:
+        return
+    try:
+        if not USER.SetWindowPos(root, TOPMOST, 0, 0, 0, 0, KEEP_GEOMETRY_AND_FOCUS):
+            raise api.WinError(api.get_last_error())
+    finally:
+        if _window_pid(root) == record["pid"] and _pinned(root):
+            if not USER.SetWindowPos(root, ORDINARY, 0, 0, 0, 0, KEEP_GEOMETRY_AND_FOCUS):
+                raise api.WinError(api.get_last_error())
+    if _pinned(root):
+        raise RuntimeError("窗口置顶状态未恢复，请检查")
+
+
+def foreground_receipt(record: dict) -> str:
+    """Do not confuse a visible window with a keyboard focus transfer."""
+    if _window_pid(record["hwnd"]) != record["pid"]:
+        raise ValueError("原窗口已关闭")
+    if USER.GetForegroundWindow() == record["hwnd"]:
+        return "已切到前台，窗口已激活。"
+    if in_front(record):
+        return "已显示在普通窗口最前面，键盘焦点未切换。"
+    raise ValueError("当前窗口不在前面，未确认切换成功。")
+
+
+def bring_forward(record: dict, stop: threading.Event) -> str:
+    """Activate once or restore normal-window stacking without global input."""
+    root = record["hwnd"]
+    live = window_record(root, include_minimized=True)
+    if not live or (live["pid"],live["path"]) != (record["pid"],record["path"]):
+        raise ValueError("目标窗口已变化，未切换")
+    if stop.is_set():
+        raise InterruptedError("切换已取消")
+    if USER.IsIconic(root):
+        USER.ShowWindowAsync(root, SW_RESTORE)
+        if not _wait_for_window(root,stop,restored=True):
+            raise ValueError("窗口未从最小化恢复")
+    if stop.is_set() or _window_pid(root) != record["pid"]:
+        raise InterruptedError("目标已变或切换已取消")
+    if USER.GetForegroundWindow() != root:
+        USER.SetForegroundWindow(root)
+    if not _wait_for_window(root,stop,restored=False) and not in_front(record):
+        if stop.is_set():
+            raise InterruptedError("切换已取消")
+        _raise_ordinary(record)
+    return foreground_receipt(record)

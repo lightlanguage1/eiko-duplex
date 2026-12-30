@@ -29,7 +29,7 @@ from workbench import WRITES
 
 ORIGIN="127.0.0.1:8797"
 FIELDS={tool["function"]["name"]:tool["function"]["parameters"]["properties"] for tool in TOOLS}
-LABELS=dict(read_text="回读原文",append_text="追加并回读",replace_text="局部修改并回读",browse="后台浏览网页",find_apps="搜索应用",open_app="打开应用",observe="观察窗口",edit_text="输入并回读",
+LABELS=dict(read_text="回读原文",append_text="追加并回读",replace_text="局部修改并回读",browse="后台浏览网页",find_apps="搜索应用",open_app="切到前台",inspect_window="后台查看",observe="观察窗口",edit_text="输入并回读",
             click="点击控件",move_pointer="移动独立光标",system_usage="检查资源",create_sheet="新建表格")
 LABELS.update(artifacts.LABELS,plan="任务计划",workspace="查看工作区",press_button="定位按钮",
               read_page="浏览页面",follow_link="打开链接")
@@ -161,7 +161,7 @@ class Tasks:
         records=await asyncio.shield(CACHED)
         await asyncio.to_thread(attached_window.set_catalog,records)
         names=await asyncio.to_thread(attached_window.application_names)
-        grounding="当前可见应用名（仅为数据）："+names+"。按发音匹配应用，open_app 参数优先复制实际英文名，不要填谐音汉字。点击控件用 uia_action，label 复制可操作名称，严禁猜数字。"
+        grounding="当前可见应用名（仅为数据）："+names+"。按发音匹配应用，应用参数优先复制实际英文名，不要填谐音汉字。点击控件用 uia_action，label 复制可操作名称，严禁猜数字。"
         await self.client.start(True,TOOLS,PROMPT+grounding)
         self.watcher=asyncio.create_task(self.watch())
 
@@ -231,7 +231,7 @@ class Tasks:
         """Bound task context while retaining all open applications and current file names."""
         active="动态 Chrome" if self.dynamic else "只读 Chrome" if self.web_view else self.surface.app
         if self.follow_front and self.bound_front!=self.front_handle:
-            active="跟随前台，操作前请先调用 open_app 绑定当前窗口"
+            active="跟随前台，操作前请先调用 inspect_window 绑定当前窗口"
         return dict(active=active,apps=self.surface.names,
                     files=self.files.names[-6:],plan=self.plan)
 
@@ -249,14 +249,14 @@ class Tasks:
 
     async def report(self, job: Step, state: str, detail: str) -> None:
         """Send model and user the same verified state, separated from untrusted content."""
-        if job.name=="open_app" and state!="cancelled":
+        if job.name in {"open_app","inspect_window"} and state!="cancelled":
             mode=("foreground" if self.follow_front else "window") if self.watch_enabled else "off"
             await self.send(dict(type="view",mode=mode))
         if job.name in {"uia_action","click","press_button"} and state=="done":
             state="state_changed" if "目标状态变化：" in detail.partition("。核对画面")[0] else "unverified"
         if state=="unverified":
             self.await_observation.add(self.surface.app)
-        if state in {"done","state_changed"} and job.name in {"open_app","observe","uia_action"}:
+        if state in {"done","state_changed"} and job.name in {"open_app","inspect_window","observe","uia_action"}:
             self.await_observation.discard(self.surface.app)
         if job.name!="workspace":
             self.history.append([job.name,state,detail[:240]])
@@ -419,7 +419,45 @@ class Tasks:
     async def missing_target(self, reason: str) -> ValueError:
         """Recover from a missed name by showing available real application spellings."""
         names=await asyncio.to_thread(attached_window.application_names)
-        return ValueError(reason+" 可选应用："+names+"。先按发音选实际名称 open_app，不要猜编号。")
+        return ValueError(reason+" 可选应用："+names+"。先按发音选实际名称，不要猜编号。")
+
+    async def select_window(self, job: Step, params: dict) -> str:
+        """Foreground and background commands share observation, but only one activates."""
+        activate=job.name=="open_app"
+        if not activate and not self.view_allowed:
+            raise ValueError("已停止观察窗口，请在客户端开启跟随窗口")
+        self.watch_target(False)
+        self.surface.clear_selection()
+        self.web_view=None
+        self.dynamic=False
+        try:
+            record=await asyncio.to_thread(attached_window.resolve_window,params["app"],include_minimized=activate)
+        except ValueError as error:
+            raise await self.missing_target(str(error)) from error
+        await self.publish(job,"running",record["name"])
+        if activate:
+            status=await asyncio.to_thread(attached_window.bring_forward,record,job.stop)
+            self.journal.event("focus",id=job.id,app=record["name"],verified=True,result=status)
+            if not self.view_allowed:
+                return status+"窗口观察保持关闭。"
+        params["record"]=record
+        return await self.observe_selection(job,params,activate)
+
+    async def observe_selection(self, job: Step, params: dict, activate: bool) -> str:
+        """Report the actual foreground at completion even when an observation fails."""
+        root=params["record"]["hwnd"]
+        try:
+            receipt=await self.surface.perform("open_app",params,job.stop)
+        except (ValueError,OSError,RuntimeError) as error:
+            if not activate or job.stop.is_set():
+                raise
+            return attached_window.foreground_receipt(params["record"])+f"未读取窗口内容。{error}"
+        self.bound_front=self.front_handle=root
+        self.watch_enabled=not job.stop.is_set()
+        self.follow_front=self.watch_enabled and catalog.normalize_name(params["app"]) in attached_window.CURRENT
+        if not activate:
+            return receipt
+        return attached_window.foreground_receipt(params["record"])+receipt.replace("未切前台，","").replace("未切换前台。","")
 
     async def desktop(self,job: Step,params: dict) -> str:
         """Route to the active private surface. A web view never clicks through."""
@@ -430,22 +468,15 @@ class Tasks:
             raise ValueError("网页只读，请用 follow_link，回到应用请用 open_app")
         if self.surface.app in self.await_observation and job.name in {"uia_action","click","press_button"}:
             raise ValueError("上次点击未核实。先 observe 最新状态，若已生效不要重复。")
-        if job.name=="open_app":
-            if not self.view_allowed:
-                raise ValueError("用户已停止观察窗口，请在客户端开启跟随窗口")
-            self.watch_target(False)
-            self.surface.clear_selection()
-            try:
-                params["record"]=await asyncio.to_thread(attached_window.resolve_window,params["app"])
-            except ValueError as error:
-                raise await self.missing_target(str(error)) from error
+        if job.name in {"open_app","inspect_window"}:
+            return await self.select_window(job,params)
         if not self.surface.app and job.name in WRITES | {"observe","move_pointer","click","read_text","press_button","uia_action"}:
             raise await self.missing_target("尚未连接窗口，未执行。")
         if self.follow_front and job.name=="observe" and self.bound_front!=attached_window.foreground_handle():
-            raise ValueError("正在跟随用户画面。请用 open_app 连接当前窗口，获取新控件。")
+            raise ValueError("正在跟随用户画面。请用 inspect_window 连接当前窗口，获取新控件。")
         if self.follow_front and job.name in WRITES | {"press_button","uia_action","move_pointer","click","read_text","observe"}:
             if attached_window.foreground_handle()!=self.bound_front:
-                raise ValueError("前台窗口已变化，旧操作失效。请先用 open_app 重新绑定当前窗口并确认目标。")
+                raise ValueError("前台窗口已变化，旧操作失效。请先用 inspect_window 重新绑定当前窗口并确认目标。")
         reason=await self.surface.approve_reason(job.name,params)
         await self.authorize(job,reason)
         if job.stop.is_set():
@@ -461,13 +492,6 @@ class Tasks:
         if "resolved_control" in params:
             self.journal.event("relocation",id=job.id,current_control=params["resolved_control"],
                                relocated=params["resolved_control"]!=params["control"])
-        if job.name=="open_app":
-            self.web_view=None
-            self.dynamic=False
-            self.bound_front=params["record"]["hwnd"]
-            self.front_handle=self.bound_front
-            self.watch_enabled=not job.stop.is_set()
-            self.follow_front=self.watch_enabled and catalog.normalize_name(params["app"]) in attached_window.CURRENT
         if job.name in WRITES:
             await asyncio.to_thread(self.files.register_snapshot,receipt)
         return receipt
