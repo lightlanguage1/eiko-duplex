@@ -83,3 +83,5 @@
 !/test_visual_input.py
 !/background_search.py
 !/test_background_search.py
+!/research_library.py
+!/test_research_library.py

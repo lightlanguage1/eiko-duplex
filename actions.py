@@ -27,6 +27,7 @@ from PIL import Image
 
 import catalog
 import web_reader
+import research_library
 from background_search import SearchSession
 import dynamic_web
 import pointer
@@ -38,6 +39,7 @@ ORIGIN="127.0.0.1:8797"
 FIELDS={tool["function"]["name"]:tool["function"]["parameters"]["properties"] for tool in TOOLS}
 LABELS=dict(visual_draft="看图输入草稿并回读",read_text="回读原文",append_text="追加并回读",replace_text="局部修改并回读",browse="后台浏览网页",find_apps="搜索应用",open_app="切到前台",inspect_window="后台查看",observe="观察窗口",edit_text="输入并回读",
             click="点击控件",move_pointer="移动独立光标",system_usage="检查资源",create_sheet="新建表格")
+LABELS.update(research_library.LABELS)
 LABELS.update(web_search="后台搜索",search_read="阅读搜索来源")
 LABELS.update(artifacts.LABELS,plan="任务计划",workspace="查看工作区",press_button="定位按钮",
               read_page="浏览页面",follow_link="打开链接")
@@ -452,6 +454,9 @@ class Tasks:
         """Model picks each step based on the previous observation."""
         validate(job.name,job.args)
         params=job.args.copy()
+        if job.name in research_library.LABELS:
+            await self.publish(job,"running",LABELS[job.name])
+            return await research_library.query_library(job.name,params,job.stop)
         if job.name in SYSTEM_LABELS:
             return await self.system_action(job,params)
         if job.name in DYNAMIC or (job.name=="observe" and self.dynamic):
@@ -657,7 +662,7 @@ class Tasks:
     async def run(self,job: Step) -> None:
         """Serialize UI mutations and independently stream audio and cancellation."""
         token=pointer.stream.set(partial(self.send_frame,job))
-        lookup=job.name in {"web_search","search_read"} or (job.name=="browse" and "://" not in str(job.args.get("query","")))
+        lookup=job.name in research_library.LABELS or job.name in {"web_search","search_read"} or (job.name=="browse" and "://" not in str(job.args.get("query","")))
         try:
             async with (self.search_lock if lookup else self.lock):
                 if job.stop.is_set():
