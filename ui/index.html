@@ -76,8 +76,6 @@ details[open]>summary:after{transform:rotate(225deg)}
 #workspace button,#note{color:#ffb6ad;margin-top:8px}
 #workspace .confirm{background:#ffe0ac;color:#411f0a;margin-right:6px}
 #tasks article{padding:12px;border-radius:12px;background:#1a2942;margin-top:8px;overflow-wrap:anywhere}
-#tasks [data-state=approval]{background:#372d26;border:1px solid #e8be7380}
-#tasks [data-state=approval] b{color:#ffce86}
 #tasks [data-state=failed] small{color:#ffa1b8}
 article small{display:flex;justify-content:space-between;gap:10px;font-weight:600;color:var(--ice);margin-bottom:5px}
 article time{font-size:12px;color:var(--soft);font-weight:400}
@@ -249,7 +247,7 @@ aside{background:transparent;flex:1;min-height:140px;border:0;padding:0;overflow
 </div>
 <aside id="panes" hidden>
 <div id="workspace" role="region" aria-label="任务进度">
-<div class="row"><h2><svg viewBox="0 0 24 24"><path d="M3 7h18v13H3zM8 7V4h8v3M3 12h18M10 12v2h4v-2"/></svg>任务进度</h2><small id="mode">联网和高风险操作需确认</small></div>
+<div class="row"><h2><svg viewBox="0 0 24 24"><path d="M3 7h18v13H3zM8 7V4h8v3M3 12h18M10 12v2h4v-2"/></svg>任务进度</h2><small id="mode">自动执行 · 可随时停止</small></div>
 <p id="inventory">可以让我操作网页或应用，进度会显示在这里。</p>
 <p id="goal" hidden></p><details id="fileList" hidden><summary>本次文件 · outputs</summary><div id="fileNames"></div></details>
 <button id="reset_workspace" hidden>关闭后台工作区</button>
@@ -380,7 +378,7 @@ function send_command(event) {
   const paragraph = create_reply('我')
   paragraph.parentElement.className = 'user'
   paragraph.textContent = text
-  if (!elements.tasks.querySelector('[data-state="approval"]')) switch_view("chat")
+  switch_view("chat")
   elements.log.scrollTop = elements.log.scrollHeight
   elements.command.value = ''
   elements.command.focus({preventScroll:true})
@@ -405,8 +403,8 @@ elements.reset_workspace.onclick = reset_workspace
 elements.composer.onsubmit = send_command
 elements.switch_view.onclick = () => select_preview(!elements.scene.classList.contains('camera_view'))
 
-const TASK_STATES = {state_changed:"状态已变",unverified:"待核实",approval:'待你确认',pending:'等待执行',running:'执行中',done:'已完成',cancelled:'已取消',failed:'执行失败'}
-const ACTIVE_STATES = new Set(['pending','running','approval'])
+const TASK_STATES = {state_changed:"状态已变",unverified:"待核实",pending:'等待执行',running:'执行中',done:'已完成',cancelled:'已取消',failed:'执行失败'}
+const ACTIVE_STATES = new Set(['pending','running'])
 const RESOURCE_PERIOD = 4000
 const RESOURCE_TIMEOUT = 3500
 const tasks = new Map()
@@ -418,36 +416,23 @@ function show_note(text) {
   if (text && elements.workspace.hidden) elements.hint.textContent = text
 }
 
-/** @param {object} task 当前任务 @param {string} action 只允许本次版本的明确选择。 */
-function create_decision(task,action) {
-  const button = document.createElement('button')
-  const confirm = action === 'confirm'
-  button.className = action
-  button.textContent = confirm ? '确认本次操作' : '立即取消'
-  button.onclick = () => {
-    const {id,revision} = task
-    const record = tasks.get(id)
-    if (record?.task !== task || session?.socket?.readyState !== WebSocket.OPEN) return
-    if (confirm && (task.state !== 'approval' || record.confirmed)) return
-    session.socket.send(JSON.stringify({type:'decision',id,revision,action}))
-    if (confirm) record.confirmed = true
-    else record.cancelled = true
-    button.disabled = true
-    if (!confirm) record.card.querySelector('.confirm')?.setAttribute('disabled','')
-    button.textContent = confirm ? '已提交确认' : '已请求取消'
-  }
-  return button
-}
-
-/** @param {object} record 仅高风险任务显示确认，保留取消入口。 */
+/** @param {object} record 操作自动启动，取消只影响对应版本。 */
 function add_decisions(record) {
-  const {task,card,confirmed,cancelled} = record
+  const {task,card,cancelled} = record
   if (!ACTIVE_STATES.has(task.state)) return
   if (cancelled) return card.append('已请求取消')
-  if (task.state === 'approval') {
-    card.append(confirmed ? '已提交确认 ' : create_decision(task,'confirm'))
+  const button = document.createElement('button')
+  button.className = 'cancel'
+  button.textContent = '立即取消'
+  button.onclick = () => {
+    const {id,revision} = task
+    if (tasks.get(id) !== record || session?.socket?.readyState !== WebSocket.OPEN) return
+    session.socket.send(JSON.stringify({type:'decision',id,revision,action:'cancel'}))
+    record.cancelled = true
+    button.disabled = true
+    button.textContent = '已请求取消'
   }
-  card.append(create_decision(task,'cancel'))
+  card.append(button)
 }
 
 /** @param {object} task 记录服务端实际步骤 @param {HTMLElement} history 复用历史节点。 */
@@ -482,18 +467,14 @@ function display_task(task) {
   card.dataset.state = task.state
   card.replaceChildren(caption,detail)
   const same = previous && previous.task.revision === task.revision
-  const record = {task,card,history,confirmed:same && previous.confirmed,cancelled:same && previous.cancelled}
+  const record = {task,card,history,cancelled:same && previous.cancelled}
   tasks.set(task.id,record)
   add_decisions(record)
   record_step(task,history)
   card.append(history)
   elements.tasks.prepend(card)
   elements.tasks.scrollTop = 0
-  elements.taskTab.classList.toggle('pending',!!elements.tasks.querySelector('[data-state="approval"]'))
-  if (task.state === 'approval') {
-    switch_view('task')
-    elements.workspace.scrollTop = 0
-  }
+  elements.taskTab.classList.toggle('pending',!!elements.tasks.querySelector('[data-state="pending"],[data-state="running"]'))
 }
 /** @param {object} packet 接收实际任务状态和提示。 */
 function handle_task(packet) {
@@ -522,7 +503,7 @@ function clear_workspace() {
   elements.taskTab.classList.remove("pending")
   elements.fileList.hidden = elements.goal.hidden = true
   elements.inventory.textContent = '可以让我操作网页或应用，进度会显示在这里。'
-  elements.mode.textContent = '联网和高风险操作需确认'
+  elements.mode.textContent = '自动执行 · 可随时停止'
   show_note('')
 }
 
@@ -756,7 +737,7 @@ function begin_recording(call) {
   }
   elements.interrupt.hidden=false
   enable_command(true)
-  elements.mode.textContent = '联网和高风险操作需确认'
+  elements.mode.textContent = '自动执行 · 可随时停止'
   call.started = performance.now()
   document.body.classList.add('live')
   elements.connection.textContent = '通话中'
@@ -1021,7 +1002,7 @@ async function start_call(textOnly=false) {
   elements.textOnly.hidden=true
   const call = session = {textOnly,muted:textOnly,sources:new Set(),playback:create_playback(),generation:0,queue:Promise.resolve(),next_time:0}
   document.body.classList.add('active')
-  elements.mode.textContent = '联网和高风险操作需确认'
+  elements.mode.textContent = '自动执行 · 可随时停止'
   elements.notice.textContent = ''
   elements.duration.textContent = '00:00'
   elements.connection.textContent = '连接中'

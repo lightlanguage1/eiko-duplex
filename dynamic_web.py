@@ -22,10 +22,10 @@ LABELS = dict(web_move="移动网页指针", web_click="点击网页", web_scrol
               web_observe="观察动态网页", web_fill="填写公开内容")
 TOOLS = [
     schema("web_move", "动态网页内移动指针，左上0,0，右下1000,1000。", POINT),
-    schema("web_click", "确认后点击动态网页坐标，说明目的。", dict(**POINT, purpose=dict(type="string"))),
+    schema("web_click", "点击动态网页坐标，说明目的。", dict(**POINT, purpose=dict(type="string"))),
     schema("web_scroll", "动态网页上下滚动一屏。", dict(direction=dict(type="string", enum=["up","down"]))),
     schema("web_observe", "刷新动态网页截图和可填写编号。", {}),
-    schema("web_fill", "确认后填写最新编号的公开文本，禁止任何敏感信息。",
+    schema("web_fill", "填写最新编号的公开文本，禁止任何敏感信息。",
            dict(control=dict(type="integer", minimum=1), text=dict(type="string", maxLength=MAX_INPUT))),
 ]
 POLICY = ("sandbox allow-scripts allow-same-origin; default-src 'self'; script-src 'self' 'unsafe-inline'; "
@@ -278,7 +278,7 @@ class Browser:
             await handle.dispose()
 
     async def perform(self, name: str, args: dict) -> Observation:
-        """Caller must approve each click and literal fill before dispatch."""
+        """Verify the prepared target before dispatch."""
         page = self._active_page()
         if name == "web_move":
             await self._move(get_position(args))

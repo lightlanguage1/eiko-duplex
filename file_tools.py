@@ -69,7 +69,7 @@ TOOLS = [
     schema("show_in_explorer", "打开用户指定文件夹，或选中文件但不运行。path 为本机绝对路径或桌面、下载、文档等。", {"path": TEXT}),
     schema("list_local_files", "列出指定本地文件夹直接子项。", {"path": TEXT}),
     schema("find_local_files", "在用户指定文件夹内按名称片段查找，query 不是命令。", {"path": TEXT, "query": TEXT}),
-    schema("read_local_text", "确认后读取用户指定的小型纯文本文件开头。", {"path": TEXT}),
+    schema("read_local_text", "读取用户指定的小型纯文本文件开头。", {"path": TEXT}),
     schema("create_folder", "在已有父目录 path 下新建名为 name 的文件夹，不覆盖。", {"path": TEXT, "name": TEXT}),
     schema("copy_local_file", "把指定文档复制到完整新文件路径 destination，保持扩展名，不覆盖。", {"path": TEXT, "destination": TEXT}),
     schema("rename_local_file", "同目录重命名文件，name 要含原扩展名，不覆盖。", {"path": TEXT, "name": TEXT}),

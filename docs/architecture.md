@@ -22,7 +22,7 @@ sequenceDiagram
         E-->>G: 结构化工具调用
         G->>W: 查找已有窗口、定位控件
         W-->>G: 窗口内容和可操作控件
-        G->>W: 必要时确认后执行一次
+        G->>W: 校验目标后直接执行一次
         W-->>G: 重新读取目标状态
         G->>E: input.tool_result
     end
@@ -40,7 +40,7 @@ Windows 网关和 WSL 引擎均只监听本机。网关的 /live 是 WebSocket�
 | [build-engine.sh](../build-engine.sh) 和 [补丁](../patches/dual-gpu.patch) | 根据 engine.commit 重建修改过的 C++ 代码，分别控制自回归 TTS 与 Token2Wav。 |
 | [NativeAudio.cs](../client/NativeAudio.cs) | WinMM 采集、语音活动检测、播放和本地打断。每个采集块 20 ms，将 50 个块合并成 1 秒。 |
 | [NativeSession.cs](../client/NativeSession.cs) | 独立收发循环，有界发送队列和取消代次，避免取消后继续提交旧输入。 |
-| [CallController.cs](../client/CallController.cs) | 录音、播报、草稿、任务确认、停止与恢复。 |
+| [CallController.cs](../client/CallController.cs) | 录音、播报、草稿、任务进度、停止与恢复。 |
 | [gateway.py](../gateway.py) | 同一连接并行接收媒体、转发回答和协调工具调用。 |
 | [omni_client.py](../omni_client.py) | 将 32,000 字节单声道 PCM16 转成 16,000 个浮点采样，处理引擎事件和工具编号。 |
 | [actions.py](../actions.py) | 合并观察画面与输入，保存任务目标、修订号、操作记录和回执。 |

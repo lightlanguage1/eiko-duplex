@@ -2,7 +2,7 @@
 
 # EIKO Duplex
 
-在一台 Windows 电脑上，用 **RTX 3080 20 GiB + RTX 2080 Ti 22 GiB** 运行 MiniCPM-o 5.5 Q4_K_M。客户端可以边听边说、打断播报、观察已打开的窗口。语音与视觉推理走本机回环地址。可选联网工具另行确认。
+在一台 Windows 电脑上，用 **RTX 3080 20 GiB + RTX 2080 Ti 22 GiB** 运行 MiniCPM-o 5.5 Q4_K_M。客户端可以边听边说、打断播报、观察已打开的窗口。语音与视觉推理走本机回环地址。收到明确指令后直接执行工具，可随时取消。
 
 [双卡引擎补丁](patches/README.md) · [完整架构](docs/architecture.md) · [实测与复算](benchmarks/README.md) · [桌面实验及失败记录](benchmarks/desktop.md) · [会话日志](session_journal.md)
 
@@ -118,7 +118,7 @@ python benchmarks/recompute.py
 | 查找或打开 VS Code | find_apps 同时搜索窗口和已安装目录。open_app 只启动准确匹配且通过验证的本机 GUI 应用，不接受命令行。 |
 | 最大化、还原或最小化 | window_state 以进程和句柄复核状态。 |
 | 打开设置或资源管理器 | 预定义 Windows 设置页或资源管理器定位，不接受任意协议。 |
-| 列出、查找、读取文本、复制、改名、新建目录 | 目录浏览限定本机。内容预览和写入需确认，不覆盖已有文件。 |
+| 列出、查找、读取文本、复制、改名、新建目录 | 目录浏览限定本机。执行前核对目标，不覆盖已有文件。 |
 | 查设备、读音量、按百分比调节、静音 | 使用默认播放端点。语音输入与系统输出静音独立。 |
 
 本机网关运行时只会使用启动时导入的源码。更新时可在仓库根目录运行 PowerShell 脚本 `client\UpdateGatewayWhenIdle.ps1 -GatewayId <旧网关PID> -CheckOnly` 核查。去掉 -CheckOnly 后等待通话结束，核对所有者及端口，再切换网关。停止当前任务不等于结束通话。

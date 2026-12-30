@@ -57,7 +57,47 @@ class DispatcherTests(IsolatedAsyncioTestCase):
         """Release the worker pool."""
         await self.tasks.close()
 
-    async def test_clock_during_approval(self) -> None:
+    async def test_menu_executes_without_decision(self) -> None:
+        """An ordinary menu request goes to dispatch even with legacy preview text."""
+        self.tasks.surface = AsyncMock()
+        self.tasks.surface.app = "Editor"
+        self.tasks.surface.approve_reason.return_value = "MenuItem 终端"
+        self.tasks.surface.perform.return_value = "已核实状态变化"
+        job = actions.Step("test","uia_action",{"label":"终端","purpose":"打开终端面板"},1)
+        result = await asyncio.wait_for(self.tasks.perform(job),1)
+        self.assertEqual(result,"已核实状态变化")
+        self.tasks.surface.perform.assert_awaited_once()
+        self.tasks.client.notify.assert_not_awaited()
+        self.assertEqual([call.args[0]["state"] for call in self.tasks.socket.send_json.await_args_list],["running"])
+
+    async def test_cancel_during_binding(self) -> None:
+        """Cancellation is still respected between binding and execution."""
+        self.tasks.surface = AsyncMock()
+        self.tasks.surface.app = "Editor"
+        job = actions.Step("test","uia_action",{"label":"终端","purpose":"打开终端面板"},1)
+        self.tasks.surface.approve_reason.side_effect = lambda *_: job.abort()
+        with self.assertRaises(InterruptedError):
+            await self.tasks.perform(job)
+        self.tasks.surface.perform.assert_not_awaited()
+
+    async def test_no_wait_for_web_click(self) -> None:
+        """DOM location is still captured even when no approval is emitted."""
+        self.tasks.browser = AsyncMock()
+        job = actions.Step("test","web_click",{"x":9,"y":14,"purpose":"查看"},1)
+        await self.tasks.prepare_web(job)
+        self.tasks.browser.click_label.assert_awaited_once()
+        self.tasks.socket.send_json.assert_not_awaited()
+
+    async def test_no_wait_for_file_action(self) -> None:
+        """The file preflight and execution stages share their prepared request."""
+        job = actions.Step("test","create_folder",{"path":"桌面","name":"例子"},1)
+        with patch.object(actions.file_tools,"approve_reason",return_value="预览") as prepare, \
+             patch.object(actions.file_tools,"perform",return_value="ok") as execute:
+            self.assertEqual(await asyncio.wait_for(self.tasks.perform(job),1),"ok")
+            self.assertIs(prepare.call_args.args[1], execute.call_args.args[1])
+            self.tasks.client.notify.assert_not_awaited()
+
+    async def test_clock_during_operation(self) -> None:
         """An unrelated action holding the desktop lock must not block time."""
         async with self.tasks.lock:
             await self.tasks.handle(dict(type="tool", id="clock", name="get_local_time", arguments={}))

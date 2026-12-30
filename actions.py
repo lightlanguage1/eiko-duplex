@@ -113,22 +113,19 @@ def validate(name: str, args: dict) -> None:
 
 @dataclass
 class Step:
-    """A decision is scoped to a single action and not reusable."""
+    """A cancellable operation tied to its original revision."""
     call: str
     name: str
     args: dict
     revision: int
     id: str=field(default_factory=lambda:secrets.token_hex(8))
     stop: threading.Event=field(default_factory=threading.Event)
-    approved: asyncio.Event=field(default_factory=asyncio.Event)
-    waiting: bool=False
     navigation: asyncio.Task | None=None
 
     def abort(self) -> None:
         self.stop.set()
         if self.navigation and not self.navigation.done():
             self.navigation.cancel()
-        self.approved.set()
 
 
 class Tasks:
@@ -187,10 +184,10 @@ class Tasks:
         self.image=""
 
     async def watch(self) -> None:
-        """Sample one selected window independently of model decoding and approvals."""
+        """Sample one selected window independently of model decoding and UI operations."""
         while not self.closed:
             await asyncio.sleep(CAPTURE_INTERVAL)
-            if self.held or not self.watch_enabled or (self.lock.locked() and not any(job.waiting for job in self.jobs.values())):
+            if self.held or not self.watch_enabled or self.lock.locked():
                 continue
             epoch=self.epoch
             try:
@@ -299,7 +296,7 @@ class Tasks:
         asyncio.run_coroutine_threadsafe(publish,self.loop).result(FRAME_TIMEOUT)
 
     def abort_job(self,job: Step) -> None:
-        """Revoke just this job's pending observation and approval."""
+        """Revoke just this job's pending observation."""
         job.abort()
         if self.image_revision==job.revision:
             self.image=""
@@ -321,24 +318,8 @@ class Tasks:
         await self.send(dict(type="task",id=job.id,revision=job.revision,
             label=LABELS[job.name],state=state,detail=detail))
 
-    async def authorize(self,job: Step,reason: str) -> None:
-        """Only the local UI can authorize the current immutable proposal."""
-        if job.stop.is_set():
-            raise InterruptedError
-        if not reason:
-            return
-        job.waiting=True
-        await self.publish(job,"approval",reason)
-        await self.client.notify("操作尚未执行，等待用户在界面确认或取消。继续听用户说话，改口时先取消旧操作。")
-        try:
-            await asyncio.wait_for(job.approved.wait(),90)
-        finally:
-            job.waiting=False
-
     async def browse(self,job: Step,target: str) -> str:
-        """Bind consent to a single visible destination and drop cancelled results."""
-        if target:
-            await self.authorize(job,"联网访问一次 · "+job.args.get("query","页面链接")+"\n"+target)
+        """Load a validated public destination unless cancelled."""
         if job.stop.is_set():
             raise InterruptedError
         await self.publish(job,"running",target or "启动独立 Chrome · 本地首页")
@@ -353,26 +334,21 @@ class Tasks:
         await asyncio.to_thread(self.send_frame,job,frame)
         return summary
 
-    async def web_permission(self,job: Step) -> str:
-        """Display the approved scope and exact text before any site interaction."""
-        fields=job.args
+    async def prepare_web(self, job: Step) -> str:
+        """Bind the current DOM element before dispatch, without a UI round trip."""
         if job.name=="web_open":
-            target=str(dynamic_web.check_url(fields["url"]))
-            await self.authorize(job,"动态网页 · 允许此站同源 GET 加载与脚本运行，直至关闭工作区或切换站点\n"+target)
-            return target
+            return str(dynamic_web.check_url(job.args["url"]))
         if job.name=="web_click":
-            label=await self.browser.click_label(fields)
-            await self.authorize(job,f"{self.browser.target}\n点击 {label} · {fields['purpose']}")
+            await self.browser.click_label(job.args)
         if job.name=="web_fill":
-            label=self.browser.field_label(fields["control"])
-            await self.authorize(job,f"{self.browser.target}\n网页可读取 · {label}\n{fields['text']}")
+            self.browser.field_label(job.args["control"])
         return ""
 
     async def dynamic_page(self,job: Step) -> str:
         """Keep the isolated page live; cancel outstanding navigation on stop."""
         if not self.dynamic and job.name not in ("web_observe","web_open"):
             raise ValueError("请先用 web_open 打开动态网站或 web_observe 切回网页")
-        target=await self.web_permission(job)
+        target=await self.prepare_web(job)
         if job.stop.is_set():
             raise InterruptedError
         await self.publish(job,"running",target or job.name)
@@ -408,8 +384,7 @@ class Tasks:
         if name in {"open_settings","open_start_menu","show_in_explorer"}:
             self.reset_target()
         if name in file_tools.LABELS:
-            reason=await asyncio.to_thread(file_tools.approve_reason,name,params)
-            await self.authorize(job,reason)
+            await asyncio.to_thread(file_tools.approve_reason,name,params)
         if job.stop.is_set():
             raise InterruptedError("操作已取消")
         await self.publish(job,"running",LABELS[name])
@@ -537,8 +512,7 @@ class Tasks:
         if self.follow_front and job.name in WRITES | {"press_button","uia_action","move_pointer","click","read_text","observe"}:
             if attached_window.foreground_handle()!=self.bound_front:
                 raise ValueError("前台窗口已变化，旧操作失效。请先用 inspect_window 重新绑定当前窗口并确认目标。")
-        reason=await self.surface.approve_reason(job.name,params)
-        await self.authorize(job,reason)
+        await self.surface.approve_reason(job.name,params)
         if job.stop.is_set():
             raise InterruptedError
         if "proposal" in params:
@@ -604,14 +578,11 @@ class Tasks:
         task.add_done_callback(self.work.discard)
 
     async def handle(self,packet: dict) -> None:
-        """Do not stall decoding for discovery, process startup, or confirmation."""
+        """Do not stall decoding for discovery, process startup, or cancellation."""
         if packet["type"]=="decision":
             job=self.jobs.get(packet.get("id"))
-            if job and job.revision==packet.get("revision"):
-                if packet["action"]=="cancel":
-                    self.abort_job(job)
-                elif job.waiting:
-                    job.approved.set()
+            if job and job.revision==packet.get("revision") and packet.get("action")=="cancel":
+                self.abort_job(job)
             return
         name=packet["name"]
         if name=="cancel_task":
@@ -631,8 +602,7 @@ class Tasks:
         self.order+=1
         job=Step(packet["id"],name,packet["arguments"],self.order)
         for prior in self.jobs.values():
-            if (prior.name==name and name in ("click","browse","follow_link","press_button","uia_action","web_open","web_click","web_fill")) or (
-                prior.name in WRITES and name in WRITES and prior.waiting):
+            if prior.name==name and name in {"browse","follow_link","web_open","web_click","web_fill"}:
                 self.abort_job(prior)
         self.journal.event("tool",id=job.id,name=job.name,arguments=job.args,revision=job.revision)
         self.jobs[job.id]=job
