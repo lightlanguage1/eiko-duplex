@@ -1,0 +1,88 @@
+"""Non-interactive regression checks for existing-window targets. O(nodes + events)."""
+from copy import deepcopy
+from unittest import TestCase, main
+
+from navigation_policy import is_navigation
+from private_uia import named_control
+from uia_binding import bind_control, readback, relocate
+
+
+def controls() -> list[dict]:
+    """Construct structural fixtures without reading a user's desktop."""
+    return [
+        dict(parent=0, handle=77, identity=[1], role="Window", label="Window", enabled=True),
+        dict(parent=1, handle=0, identity=[2], role="Pane", label="Menu", enabled=True),
+        dict(parent=2, handle=0, identity=[3], role="Button", label="折叠置顶聊天，已展开",
+             enabled=True, selected=False, bounds=[10,10,25,25]),
+    ]
+
+
+class TargetTests(TestCase):
+    """A UI mutation may update layout, never silently substitute a different control."""
+
+    def test_moved_view(self) -> None:
+        """Allow insertion, sibling reordering and changed geometry."""
+        rows = controls()
+        original = bind_control(rows, 3)
+        rows.insert(2, dict(rows[2], identity=[44], label="其他"))
+        rows[3]["bounds"] = [28,28,64,64]
+        self.assertEqual(relocate(original, rows), 4)
+
+    def test_same_caption_other_parent(self) -> None:
+        """A changed parent invalidates even the same caption."""
+        rows = controls()
+        target = bind_control(rows, 3)
+        rows[1]["identity"] = [100]
+        with self.assertRaises(ValueError):
+            relocate(target, rows)
+
+    def test_duplicate(self) -> None:
+        """Reject ambiguous replacements even if navigation is harmless."""
+        rows = controls()
+        target = bind_control(rows, 3)
+        rows[2]["identity"] = [91]
+        rows.append(dict(rows[2], identity=[92]))
+        with self.assertRaises(ValueError):
+            relocate(target, rows)
+
+    def test_verify_change(self) -> None:
+        """Require independent target evidence before reporting a change."""
+        rows = controls()
+        target = bind_control(rows, 3)
+        later = deepcopy(rows)
+        self.assertIn("未验证", readback(target, later))
+        later[2]["label"] = "展开置顶聊天，已折叠"
+        self.assertIn("目标状态变化", readback(target, later))
+        with self.assertRaises(ValueError):
+            relocate(target, later)
+
+    def test_caption_selection(self) -> None:
+        """Only use the visible control's caption, never a guessed index."""
+        rows = controls()
+        self.assertEqual(named_control(rows, "折叠置顶聊天"), 3)
+        with self.assertRaises(ValueError):
+            named_control(rows, "1001")
+        rows.append(dict(rows[2], identity=[55]))
+        with self.assertRaises(ValueError):
+            named_control(rows, "折叠置顶聊天，已展开")
+
+    def test_no_repeat_after_removal(self) -> None:
+        """A replacement row in the same position cannot re-use the former action."""
+        rows = controls()
+        binding = bind_control(rows, 3)
+        rows[2].update(role="Group", label="会话", identity=[91])
+        self.assertIn("未验证", readback(binding, rows))
+        with self.assertRaises(ValueError):
+            named_control(rows, "折叠置顶聊天")
+        with self.assertRaises(ValueError):
+            relocate(binding, rows)
+
+    def test_permission(self) -> None:
+        """Keep destructive or ambiguous actions out of view-only permissions."""
+        self.assertTrue(is_navigation("Button", "折叠置顶聊天，已展开"))
+        for caption in ("删除", "发送", "展开并发送", "转账", "确认", ""):
+            self.assertFalse(is_navigation("Button", caption))
+
+
+if __name__ == "__main__":
+    main()

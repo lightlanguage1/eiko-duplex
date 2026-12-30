@@ -1,0 +1,84 @@
+# 双卡运行与全双工对话
+
+## 进程和数据方向
+
+```mermaid
+sequenceDiagram
+    participant U as Windows 客户端
+    participant G as Python 网关
+    participant E as WSL2 引擎
+    participant W as 现有应用窗口
+    U->>G: /live · start
+    G->>E: /backend · session.init · 全双工和工具定义
+    E-->>G: session.created
+    G-->>U: ready
+    par 持续输入
+        U->>G: PCM16 语音块
+        G->>E: input.append · 浮点 PCM 和可选 JPEG
+    and 异步输出
+        E-->>G: 文字与音频增量
+        G-->>U: 文本和 WAV 音频包
+    and 操作并核对
+        E-->>G: 结构化工具调用
+        G->>W: 查找已有窗口、定位控件
+        W-->>G: 窗口内容和可操作控件
+        G->>W: 必要时确认后执行一次
+        W-->>G: 重新读取目标状态
+        G->>E: input.tool_result
+    end
+    U->>G: 插话或停止
+    G-->>U: 打断确认或取消确认
+```
+
+Windows 网关和 WSL 引擎均只监听本机。网关的 /live 是 WebSocket，模型服务的 /live 是查询活跃会话数的 HTTP 接口。模型服务 /health 成功不代表权重已热加载。设备放置应在首个实际会话建立后复核。
+
+## 关键路径
+
+| 路径 | 实现 |
+|---|---|
+| [inference.sh](../inference.sh) | 指定可见设备、层切分、音视频设备、上下文、批量和服务器端口。 |
+| [build-engine.sh](../build-engine.sh) 和 [补丁](../patches/dual-gpu.patch) | 根据 engine.commit 重建修改过的 C++ 代码，分别控制自回归 TTS 与 Token2Wav。 |
+| [NativeAudio.cs](../client/NativeAudio.cs) | WinMM 采集、语音活动检测、播放和本地打断。每个采集块 20 ms，将 50 个块合并成 1 秒。 |
+| [NativeSession.cs](../client/NativeSession.cs) | 独立收发循环，有界发送队列和取消代次，避免取消后继续提交旧输入。 |
+| [CallController.cs](../client/CallController.cs) | 录音、播报、草稿、任务确认、停止与恢复。 |
+| [gateway.py](../gateway.py) | 同一连接并行接收媒体、转发回答和协调工具调用。 |
+| [omni_client.py](../omni_client.py) | 将 32,000 字节单声道 PCM16 转成 16,000 个浮点采样，处理引擎事件和工具编号。 |
+| [actions.py](../actions.py) | 合并观察画面与输入，保存任务目标、修订号、操作记录和回执。 |
+| [attached_window.py](../attached_window.py) 与 [app_pool.py](../app_pool.py) | 发现已有窗口，按进程和窗口句柄分别管理。解除连接不终止用户的应用。 |
+| [workbench.py](../workbench.py)、[uia_binding.py](../uia_binding.py) | 根据真实控件名、所属窗口和父级重定位。发送后再检查同一控件的状态。 |
+| [session_journal.py](../session_journal.py) | 异步写本地日志，不把原图写进会话日志。 |
+| [网页客户端](../ui/index.html) | 可选的本机浏览器入口，功能和原生客户端存在差异。 |
+
+## 双卡验证
+
+原设备日志确认了下列后端，已去掉时间、路径和进程信息。
+
+```text
+vision_weights: vision weights using CUDA0 backend
+SML speech model CUDA0
+audition_ctx: CLIP using CUDA1 backend
+Token2Wav: vocoder using cuda:1
+```
+
+主干使用 Q4_K_M，音频、视觉、TTS、投影器以及声码转换组件单独加载。默认上下文 16,384，batch 1,024，microbatch 256，CPU 线程 6。启动时禁止 mmap。修改卡序后，CUDA0 和 CUDA1 代表重新映射的逻辑编号。
+
+## 实时性与失败边界
+
+本地打断会先清播放缓冲，再通知网关。静音、打断播报和取消任务是三件事。已经交付到外部软件的鼠标消息不保证能回滚。模型输入以 1 秒为单位，每个单元最多一张 JPEG，模型看到的帧数可能少于后台采集数。任务或窗口切换时丢弃过期画面。
+
+系统会区分控件发生变化和操作目标完成。找不到目标、重名歧义、父级改变或原窗口关闭时需要重新观察。桌面控件树有深度、节点数和摘要长度限制。浏览器未显示的后台标签页、缩到托盘的应用、未暴露控件的自绘页面均可能无法判断。
+
+## 自己采集
+
+请在没有其他通话时执行。准备一段 16 kHz 单声道 16 位 PCM 的 voice.wav。图文回放还需 screen.wav 与 sample.jpg，保持同一张静态图。录音只用普通问答，避免触发有副作用的工具。回放脚本会写入同名前缀的回答和计时文件。
+
+```powershell
+# 第一个终端
+python monitor.py 120
+# 第二个终端，依次运行
+python measure.py voice
+python measure.py screen
+python benchmarks/recompute.py
+```
+
+monitor.py 追加至 resources.csv。最后一条命令默认复算已提交的历史 CSV。要导出自己的测量结果，参看 [数据说明](../benchmarks/README.md)。记录首音时应同时保留会话准备时间、输入长度、音频包首次到达时间和播放缓冲，避免把冷启动混进对话延迟。

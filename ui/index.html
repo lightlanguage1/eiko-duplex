@@ -1,0 +1,1259 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EIKO · MiniCPM-o 5.5</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#080e1c;--panel:#101827;--line:#ffffff17;--soft:#9fadc5;--ice:#87e8ff;--iris:#adadff;font:14px "Segoe UI","Microsoft YaHei UI",sans-serif;color:#eef5ff;background:var(--base)}
+body,h1,h2,p{margin:0}
+[hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--ice)}
+button,select{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:#ffffff08;border-radius:12px;padding:9px 13px;transition:background .18s}
+button:hover:enabled,summary:hover{background-color:#ffffff12;color:white}
+button:disabled{opacity:.52;cursor:default}
+:focus-visible{outline:2px solid var(--ice);outline-offset:2px}
+svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
+header,h1,h2,.row,footer,label,nav,.tools,summary{display:flex;align-items:center;gap:10px}
+header,.row,footer{justify-content:space-between}
+header{height:68px;padding:0 3vw;border-bottom:1px solid var(--line)}
+h1{font:600 21px "Segoe UI",sans-serif;letter-spacing:4px}
+h1 svg{width:34px;height:34px;stroke-width:3.1;filter:drop-shadow(0 0 9px #59cfff65)}
+h2{font-size:15px;font-weight:600}
+h2 svg{color:var(--ice)}
+small,footer,.tools,.row,summary{font-size:13px;color:var(--soft)}
+.tools button{border:0;background:transparent;padding:9px}
+.tools{gap:4px}
+.tools svg{color:#c3d0e9}
+.tools #audioToggle{border-left:1px solid var(--line);border-radius:0;padding-left:18px;margin-left:5px}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,33vw,480px);height:calc(100dvh - 68px);min-height:540px}
+section{position:relative;display:flex;flex-direction:column;padding:26px 3vw;isolation:isolate;overflow:auto;background:radial-gradient(ellipse at 50% 38%,#172b50 0%,#0f1931 39%,transparent 75%)}
+.row span{display:flex;align-items:center;gap:9px}
+#connection:before{content:"";width:7px;height:7px;border-radius:50%;background:#8896ad}
+.live #connection:before{background:#5df5cd;box-shadow:0 0 10px #65ffdf88}
+time{font-variant-numeric:tabular-nums;letter-spacing:1px}
+.stage{flex:1;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;text-align:center;justify-items:center;gap:8px}
+.art{position:relative;height:clamp(200px,42dvh,520px);display:flex;align-items:center;justify-content:center;width:100%}
+#wave{position:absolute;width:calc(100% + 6vw);height:100%;z-index:-1}
+video{width:min(100%,520px);height:100%;object-fit:contain;background:#080d18;border-radius:16px}
+strong{font-size:clamp(24px,2.5vw,34px);letter-spacing:1px;font-weight:500;overflow-wrap:anywhere}
+p{line-height:1.7;overflow-wrap:anywhere}
+#hint,#notice{max-width:40em;color:var(--soft)}
+#notice{color:#ff9caa}
+#notice:empty,.slash{display:none}
+#mute[aria-pressed=true] .slash,#camera[aria-pressed=false] .slash{display:block}
+nav{justify-content:center;gap:14px;margin:24px 0 22px}
+nav button{border-radius:29px;min-height:52px;padding:0 19px;background:#172135}
+button[aria-pressed=true],.tools button[aria-pressed=true]{color:var(--ice);background:#86dfff19;border-color:#86dfff50}
+#mute[aria-pressed=true]{color:#ffadbd}
+#call{background:linear-gradient(112deg,#91f3f6,#82caff 60%,#a5b5ff);color:#07142c;font-size:16px;font-weight:600;padding:0 32px;box-shadow:0 6px 28px #589aff30}
+#call:hover{filter:brightness(1.09)}
+.active #call{background:#ff98ab;box-shadow:none}
+.active #call svg{transform:rotate(135deg)}
+#textOnly{color:var(--ice);border:0;background:transparent;font-size:13px}
+#textOnly:hover{text-decoration:underline}
+footer{border-top:1px solid var(--line);padding-top:18px}
+input{width:92px}
+meter{width:74px;height:11px}
+#soundTools:not(:popover-open){display:none}
+#soundTools{position:fixed;right:20px;top:58px;z-index:5;background:#162238;border:1px solid #364966;border-radius:16px;box-shadow:0 14px 60px #0008;padding:16px;display:grid;width:min(330px,92vw);gap:12px;font-size:13px}
+select{width:100%;min-width:0;background:#101827}
+#levels{color:var(--ice)}
+aside{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding:0 22px 22px}
+aside .row{color:inherit;padding:18px 0}
+#clear{color:var(--soft);border:0;background:none;font-size:13px;padding:5px 0}
+#workspace,#log,#tasks{overflow:auto;scrollbar-width:thin;scrollbar-color:#384960 transparent}
+#workspace{max-height:48%;flex-shrink:0;padding-bottom:16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--soft)}
+#workspace h2{color:#eef5ff}
+#workspace .row{padding:22px 0 12px;flex-wrap:wrap;gap:7px}
+#mode{font-size:12px;color:#a1c3df}
+summary{cursor:pointer;padding:7px 0}
+summary:after{content:"";margin-left:auto;width:6px;height:6px;border-right:1px solid;border-bottom:1px solid;transform:rotate(45deg);margin-right:5px}
+details[open]>summary:after{transform:rotate(225deg)}
+#resources{font-variant-numeric:tabular-nums;line-height:1.8;overflow-wrap:anywhere;color:#c1cede}
+#resources div{display:flex;justify-content:space-between;flex-wrap:wrap}
+#goal,#fileNames{white-space:pre-line;overflow-wrap:anywhere}
+#workspace button,#note{color:#ffb6ad;margin-top:8px}
+#workspace .confirm{background:#ffe0ac;color:#411f0a;margin-right:6px}
+#tasks article{padding:12px;border-radius:12px;background:#1a2942;margin-top:8px;overflow-wrap:anywhere}
+#tasks [data-state=approval]{background:#372d26;border:1px solid #e8be7380}
+#tasks [data-state=approval] b{color:#ffce86}
+#tasks [data-state=failed] small{color:#ffa1b8}
+article small{display:flex;justify-content:space-between;gap:10px;font-weight:600;color:var(--ice);margin-bottom:5px}
+article time{font-size:12px;color:var(--soft);font-weight:400}
+article p{white-space:pre-wrap;color:#e0eaff}
+#tasks small b{flex-shrink:0}
+#tasks ol{padding-left:20px;line-height:1.7}
+#log{flex:1;min-height:60px}
+#log:empty{display:none}
+#log:not(:empty)+.empty{display:none}
+.empty{flex:1;display:grid;align-content:center;justify-items:center;gap:7px;color:var(--soft);font-size:13px;padding-bottom:24px}
+.empty svg{width:60px;height:60px;stroke-width:1.25;margin-bottom:6px;color:#8ea8d2}
+.empty b{font-weight:500;color:#d8e3f7;font-size:15px}
+#log article{padding:14px 0}
+#log .user{margin-left:auto;width:fit-content;max-width:90%;background:#203655;padding:10px 14px;border-radius:14px 14px 3px 14px;margin-top:8px}
+#composer{display:flex;align-items:center;gap:6px;padding:7px 7px 7px 15px;background:#192437;border:1px solid #ffffff20;border-radius:16px;margin-top:10px}
+#composer:focus-within{border-color:var(--ice)}
+#command{min-width:0;flex:1;cursor:text;border:0;background:transparent;outline:none}
+#command::placeholder{color:#9aaac4}
+#send{background:var(--ice);color:#081325;padding:8px}
+#scene{position:relative;width:100%;display:grid;justify-items:center;gap:8px;padding:4px 0}
+#scene .row{width:100%}
+#surface{position:relative;width:min(100%,calc(var(--ratio,1.78) * clamp(110px,100dvh - 440px,570px)));aspect-ratio:var(--ratio,1.78)}
+#snapshot{display:block;width:100%;height:100%;border-radius:6px}
+#pointer{position:absolute;left:0;top:0;pointer-events:none;transition:left .29s ease-out,top .29s ease-out}
+#pointer svg{position:absolute;top:-3px;left:-3px;fill:#0062d6;stroke:white;stroke-width:1.6;filter:drop-shadow(0 1px 3px #001e5f88);width:32px;height:36px;transform-origin:3px 3px;transform:scale(var(--flip-x,1),var(--flip-y,1))}
+#pointer:before{content:"";position:absolute;top:-12px;left:-12px;width:20px;height:20px;border:2px solid #066bf3;border-radius:50%;background:#2286ff30;box-shadow:0 0 0 2px #ffffffbd}
+#surface[data-phase=done] #pointer:before{border-color:#00826b;background:#00b58655}
+#caption{color:#dce9ff;font-size:13px;max-height:3em;overflow:auto}
+#scene.camera_view{position:absolute;width:34%;bottom:0;right:0;background:var(--panel);padding:6px;border-radius:10px}
+#scene.camera_view #surface,#scene.camera_view #switch_view{width:100%}
+#scene.camera_view #caption,#scene.camera_view small,section:has(#scene:not([hidden])) #hint{display:none}
+section:has(#scene:not([hidden])) #headline{font-size:18px}
+#surface[data-phase=click] #pointer:before{background:#ffb33790;border-color:#a94400;transform:scale(1.3)}
+#surface[data-phase=move] #pointer{transition-duration:.095s}
+#surface[data-phase=observe] #pointer:before{border-style:dashed}
+@media(prefers-reduced-motion:reduce){*,#surface[data-phase=move] #pointer,#pointer{transition:none}}
+@media(max-height:700px),(max-width:900px){
+section{padding:16px 3vw}
+nav{margin:14px 0;gap:8px}
+nav button,#call{min-height:46px;padding:0 13px;font-size:14px}
+.art{height:33dvh}
+.stage{gap:4px}
+}
+@media(max-width:790px){
+header{height:54px}
+h1{font-size:17px;gap:5px}
+h1 svg{width:26px}
+.tools button,.tools #audioToggle{padding:5px;margin:0;border:0;font-size:12px}
+main{display:flex;flex-direction:column;min-height:calc(100dvh - 54px);height:auto}
+section{padding:10px 4vw;overflow:visible}
+.stage{gap:3px}
+.art{height:clamp(104px,25dvh,230px)}
+#wave{width:100%}
+#headline{font-size:20px}
+#hint{font-size:12px}
+#textOnly{padding:6px}
+nav{margin:9px 0}
+nav button,#call{font-size:13px;padding:0 10px;gap:4px;min-height:40px}
+footer{padding-top:9px}
+label{font-size:12px;gap:6px}
+aside{flex:1;border:0;border-top:1px solid var(--line);padding:0 4vw 10px}
+#workspace{max-height:35dvh;padding:0}
+#workspace .row,aside .row{padding:8px 0}
+#workspace .row{gap:4px}
+#workspace h2,h2{font-size:14px}
+#log{max-height:46dvh}
+.empty{padding:8px 0}
+.empty svg,.empty b{display:none}
+#composer{position:sticky;bottom:0;margin-top:4px}
+#surface{width:min(100%,calc(var(--ratio,1.78) * 29dvh))}
+}
+@media(max-width:490px){
+.tools button svg{display:none}
+.tools #audioToggle svg{display:block}
+.art{height:21dvh}
+#hint,footer{display:none}
+#workspace .row{padding-bottom:3px}
+#inventory{font-size:12px}
+summary{font-size:12px;padding:4px 0}
+}
+@media(max-width:365px){nav button,#call{padding:0 7px;font-size:12px}#mode{font-size:11px}}
+@media(max-width:490px) and (max-height:550px){
+.art{height:16dvh}
+section{padding:4px 4vw}
+.empty{display:none}
+#composer{padding:4px 4px 4px 12px}
+#headline{font-size:17px}
+nav{margin:4px 0}
+}
+/* One stage, three interchangeable views. */
+header{display:grid;grid-template-columns:1fr auto 1fr;gap:6px}
+.tools{justify-self:end}
+.tools span{display:none}
+.tools button svg{display:block}
+.switcher{display:flex;gap:2px;padding:4px;background:#101a2e;border:1px solid var(--line);border-radius:24px}
+.switcher button{border-radius:22px;border:none;background:none;color:var(--soft);font-size:13px;padding:7px 17px}
+.switcher button[aria-pressed=true]{background:#223650;color:#a4edff;box-shadow:inset 0 0 0 1px #8deaff22}
+.switcher svg{width:16px;height:16px}
+#taskTab.pending:after{content:"";width:7px;height:7px;border-radius:100%;background:#ffc882}
+main{display:block;min-height:0;height:calc(100dvh - 68px)}
+section{height:100%;padding:20px 3vw;overflow:auto}
+.stage{min-height:0;flex:1 0 auto}
+.art{height:clamp(146px,38dvh,530px)}
+#composer,footer,aside{width:min(100%,710px);margin-inline:auto}
+#composer{position:relative;flex-shrink:0;background:#121e33;border-radius:25px;margin-top:0;padding-left:20px}
+#composer:has(input:disabled){display:none}
+#send{border-radius:50%}
+footer{padding-top:12px;border:0}
+nav{margin:15px 0}
+aside{background:transparent;flex:1;min-height:140px;border:0;padding:0;overflow:hidden}
+#history,#workspace{display:flex;flex-direction:column;min-height:0;flex:1;max-height:none;overflow:auto;border:0;padding:0}
+#log{max-height:none;min-height:0;padding:0 8px}
+#tasks{max-height:none;flex:1 0 auto}
+#workspace #reset_workspace{align-self:flex-start}
+#workspace .row,#history>.row{padding:14px 0;border-bottom:1px solid var(--line);margin-bottom:10px}
+#workspace p{margin:5px 0}
+#log article{line-height:1.75}
+#homeStage[hidden]~nav{margin-top:8px}
+#panes:not([hidden])~footer{display:none}
+#panes:not([hidden])~nav #mute:disabled,#panes:not([hidden])~nav #camera:disabled{display:none}
+@media(max-width:790px){
+ main{height:calc(100dvh - 54px)}
+ section{padding:12px 4vw}
+ .tools{gap:0}
+ .switcher button{padding:6px 11px}
+ .art{height:32dvh}
+}
+@media(max-width:590px){
+ header{padding:0 10px}
+ h1{font-size:0;gap:0;letter-spacing:0}
+ .switcher svg{display:none}
+ .switcher button{font-size:12px;padding:6px 10px}
+ .tools button svg{width:16px;height:16px}
+ .tools button,.tools #audioToggle{padding:4px}
+ #history .empty{display:flex}
+}
+@media(max-height:570px){.art{height:23dvh}nav{margin:8px 0}footer{display:none}}
+#interrupt{font-size:12px;color:#ffbac2;background:#401a2866;border-color:#f78e9d44;border-radius:20px;padding:6px 14px}
+#notice{text-align:center;margin:4px auto}
+@media(max-width:590px){#interrupt{padding:4px 8px}}
+</style>
+<header>
+<h1><svg viewBox="0 0 32 32"><defs><linearGradient id="brand" x2="1" y2="1"><stop stop-color="#73ffff"/><stop offset="1" stop-color="#a7a1ff"/></linearGradient></defs><path stroke="url(#brand)" d="M3 13v6M9 7v18M15 3v26M21 9v14M27 12v8"/></svg>EIKO</h1>
+<div class="switcher" aria-label="视图">
+<button id="homeTab" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/></svg>通话</button>
+<button id="chatTab" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 4h12q3 0 3 3v9q0 3-3 3H9l-6 3V7q0-3 3-3Z M8 9h8m-8 5h5"/></svg>记录</button>
+<button id="taskTab" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 6l2 2 3-4m3 2h10M3 15l2 2 3-4m3 2h10"/></svg>任务</button>
+</div><div class="tools"><button id="floatBar" title="悬浮助手" aria-label="悬浮助手"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M11 11h7v6h-7z"/></svg><span>悬浮助手</span></button>
+<button id="share" title="共享屏幕" aria-label="共享屏幕" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M9 21h6M12 14V8m-3 3 3-3 3 3"/></svg><span>共享屏幕</span></button>
+<button id="audioToggle" aria-label="音频设置" title="音频设置" popovertarget="soundTools"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button></div>
+</header>
+<main>
+<section aria-label="通话">
+<div class="row"><span id="connection" role="status">未连接</span><button id="interrupt" title="打断并停止当前操作 (Esc)" hidden>打断 · Esc</button><time id="duration">00:00</time></div>
+<p id="notice" role="alert"></p>
+<div id="homeStage" class="stage">
+<div class="art" id="art"><canvas id="wave" aria-hidden="true"></canvas><video id="preview" autoplay muted playsinline hidden></video>
+<div id="scene" hidden>
+<div class="row"><small>后台窗口 · 独立光标</small><button id="switch_view" hidden>查看视频</button></div>
+<div id="surface"><img id="snapshot" alt="后台受控窗口截图"><div id="pointer" aria-hidden="true"><svg viewBox="0 0 30 34"><path d="M3 3L25 18L16 19L22 29L16 32L10 21L3 28Z"/></svg></div></div>
+<p id="caption" role="status"></p>
+</div>
+</div>
+<strong id="headline">你好，我是 EIKO</strong>
+<p id="hint">想聊点什么，或是有什么事需要我帮忙？</p>
+
+<button id="textOnly" title="不开启麦克风"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M8 12h.1m4 0h.1m4 0h.1M8 15h8"/></svg>仅用文字对话</button>
+
+</div>
+<aside id="panes" hidden>
+<div id="workspace" role="region" aria-label="任务进度">
+<div class="row"><h2><svg viewBox="0 0 24 24"><path d="M3 7h18v13H3zM8 7V4h8v3M3 12h18M10 12v2h4v-2"/></svg>任务进度</h2><small id="mode">联网和高风险操作需确认</small></div>
+<p id="inventory">可以让我操作网页或应用，进度会显示在这里。</p>
+<p id="goal" hidden></p><details id="fileList" hidden><summary>本次文件 · outputs</summary><div id="fileNames"></div></details>
+<button id="reset_workspace" hidden>关闭后台工作区</button>
+<p id="note" role="status" hidden></p>
+<div id="tasks" aria-live="polite"></div>
+<div id="playback" hidden></div><details><summary>本机资源与工作区</summary><p>任务连接已有应用。结束通话会解除连接，原窗口保持打开。</p><div id="resources" aria-label="本机资源占用">正在读取本机资源…</div></details>
+</div><div id="history" hidden><div class="row"><h2><svg viewBox="0 0 24 24"><path d="M6 4h12q3 0 3 3v9q0 3-3 3H9l-6 3V7q0-3 3-3Z M8 9h8m-8 5h5"/></svg>对话记录</h2><button id="clear" disabled>清空记录</button></div>
+<div id="log" role="log" aria-label="对话记录" tabindex="0"></div>
+<div class="empty"><svg viewBox="0 0 60 60"><path fill="#263a5d" d="M26 25h18q8 0 8 8v16l-7-4H26q-7 0-7-7v-6q0-7 7-7Z"/><path fill="#182840" d="M15 11h18q8 0 8 8v9q0 7-8 7H16l-9 6V19q0-8 8-8Z"/><path stroke="#8de7ff" stroke-width="2" d="M15 22v2m4-5v8m5-11v14m5-10v6m4-4v2"/></svg><b>还没有对话</b>语音和文字消息会显示在这里</div></div></aside>
+<nav aria-label="通话控制">
+<button id="mute" aria-pressed="false" disabled><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/><path class="slash" d="M2 2l20 20"/></svg><span>静音</span></button>
+<button id="call"><svg viewBox="0 0 24 24"><path d="M3 3h5l2 5-3 2c1 3 4 6 7 7l2-3 5 2v5C11 23 1 13 3 3Z"/></svg><span>开始通话</span></button>
+<button id="camera" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-4v12l-6-4"/><path class="slash" d="M2 2l20 20"/></svg><span>开启视频</span></button>
+</nav>
+<form id="composer">
+<input id="command" type="text" autocomplete="off" aria-label="输入文字命令" placeholder="连接后即可输入消息" disabled required>
+<button id="send" aria-label="发送" disabled><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+</form>
+<footer>
+<label>麦克风<meter id="level" min="0" max="1" value="0"></meter></label>
+<label><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3ZM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>播放音量<input id="volume" type="range" min="0" max="100" value="85"></label>
+</footer>
+<div id="soundTools" popover style="margin:0;left:auto;bottom:auto"><h2>音频设置</h2>
+<select id="micChoice" aria-label="麦克风"><option value="">默认麦克风</option></select>
+<select id="speakerChoice" aria-label="播放设备"><option value="">系统默认输出</option></select>
+<button id="testSound">试听声音</button><span id="levels" role="status">开始通话后检测麦克风</span>
+</div>
+</section>
+
+</main>
+<script type="module">
+// 通话状态独立于摄像头预览，旧会话的异步回调不能访问新会话。
+const elements = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id,node]))
+/** Only one view occupies the central stage. Media continues in the background. */
+function switch_view(view) {
+  const home = view === 'home'
+  elements.homeStage.hidden = !home
+  elements.panes.hidden = home
+  elements.workspace.hidden = view !== 'task'
+  elements.history.hidden = view !== 'chat'
+  for (const name of ['home','chat','task']) {
+    elements[name+'Tab'].setAttribute('aria-pressed',String(name === view))
+  }
+  if (view === 'chat') elements.log.scrollTop = elements.log.scrollHeight
+  if (home) requestAnimationFrame(resize_wave)
+}
+for (const name of ['home','chat','task']) {
+  elements[name+'Tab'].onclick = () => switch_view(name)
+}
+const SAMPLE_RATE = 16000
+const MAX_EDGE = 640
+const SECOND = 1000
+const MAX_PENDING_BYTES = 2 ** 20
+const frame = document.createElement('canvas')
+let session = null
+let camera_request = null
+let current_reply = null
+const FRAME_INTERVAL = 110
+const PHASES = {move:'移动',click:'点击',observe:'观察',target:'定位',write:'写入',done:'完成'}
+
+/** @param {boolean} camera_view 切换预览布局，不改变实际采集轨道。 */
+function select_preview(camera_view) {
+  const has_camera = Boolean(elements.preview.srcObject)
+  const has_frame = elements.snapshot.hasAttribute('src')
+  const inset = has_camera && has_frame && camera_view
+  elements.scene.hidden = !has_frame
+  elements.scene.classList.toggle('camera_view',inset)
+  elements.switch_view.hidden = !has_camera
+  elements.switch_view.textContent = inset ? '放大后台窗口' : '查看视频'
+  elements.preview.hidden = !has_camera || (has_frame && !inset)
+  elements.wave.hidden = has_camera || has_frame
+  elements.art.style.height = has_frame && !inset ? 'auto' : ''
+}
+
+/** @param {object} packet 使用原始截图宽高比和服务端位置。 */
+function present_frame(packet) {
+  const {x,y,app,caption,phase} = packet
+  const pointer = elements.pointer.style
+  elements.surface.style.setProperty('--ratio',String(packet.ratio))
+  elements.surface.dataset.phase = phase
+  elements.snapshot.src = packet.source
+  pointer.left = x * 100 + '%'
+  pointer.top = y * 100 + '%'
+  pointer.setProperty('--flip-x',x > 0.8 ? '-1' : '1')
+  pointer.setProperty('--flip-y',y > 0.8 ? '-1' : '1')
+  elements.caption.textContent = [app,PHASES[phase],caption].filter(Boolean).join(' · ')
+  select_preview(elements.scene.classList.contains('camera_view'))
+}
+
+/** @param {object} call 会话 @param {object} packet 按收到的顺序解码和展现画面。 */
+async function play_frame(call,packet,revision) {
+  if (session !== call || revision !== call.screen_revision) return
+  const picture = new Image()
+  picture.src = 'data:image/png;base64,' + packet.image
+  await picture.decode()
+  if (session !== call || revision !== call.screen_revision) return
+  const ratio = picture.naturalWidth / picture.naturalHeight
+  present_frame({...packet,ratio,source:picture.src})
+  await new Promise(resolve => setTimeout(resolve,FRAME_INTERVAL))
+}
+
+/** @param {object} packet 帧队列与声音播放互不阻塞。 */
+function queue_frame(packet) {
+  const call = session
+  if (!packet.image || ![packet.x,packet.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return
+  const revision = call.screen_revision
+  call.frames = (call.frames || Promise.resolve()).then(() => play_frame(call,packet,revision)).catch(error => {
+    if (session === call) show_note('无法读取后台画面。' + error.message)
+  })
+}
+
+/** @param {boolean} ready 仅允许已就绪的会话发送命令。 */
+function enable_command(ready) {
+  elements.playback.hidden = elements.reset_workspace.hidden = !ready
+  elements.command.disabled = elements.send.disabled = !ready
+  if (ready && session?.textOnly) elements.command.focus({preventScroll:true})
+  elements.command.placeholder = ready ? '输入命令，按回车发送' : '连接后即可输入消息'
+  if (!ready) elements.command.value = ''
+}
+
+/** @param {SubmitEvent} event 仅在成功发送后展示用户输入。 */
+function send_command(event) {
+  event.preventDefault()
+  const text = elements.command.value.trim()
+  if (!text || !(session?.recorder || session?.silentTimer) || session.socket.readyState !== WebSocket.OPEN) return
+  session.socket.send(JSON.stringify({type:'command',text}))
+  current_reply = null
+  const paragraph = create_reply('我')
+  paragraph.parentElement.className = 'user'
+  paragraph.textContent = text
+  if (!elements.tasks.querySelector('[data-state="approval"]')) switch_view("chat")
+  elements.log.scrollTop = elements.log.scrollHeight
+  elements.command.value = ''
+  elements.command.focus({preventScroll:true})
+}
+
+/** 只向当前会话发出经用户确认的工作区关闭请求。 */
+function reset_workspace() {
+  const call = session
+  if (call?.socket?.readyState !== WebSocket.OPEN) return
+  if (!window.confirm('解除已有窗口连接并关闭独立网页？原应用保持打开。')) return
+  if (call !== session || call.socket.readyState !== WebSocket.OPEN) return
+  call.socket.send(JSON.stringify({type:'reset_workspace'}))
+  call.screen_revision = (call.screen_revision || 0) + 1
+  call.frames = Promise.resolve()
+  elements.snapshot.removeAttribute('src')
+  elements.caption.textContent = ''
+  select_preview(true)
+  show_note('已请求关闭后台工作区。')
+}
+
+elements.reset_workspace.onclick = reset_workspace
+elements.composer.onsubmit = send_command
+elements.switch_view.onclick = () => select_preview(!elements.scene.classList.contains('camera_view'))
+
+const TASK_STATES = {state_changed:"状态已变",unverified:"待核实",approval:'待你确认',pending:'等待执行',running:'执行中',done:'已完成',cancelled:'已取消',failed:'执行失败'}
+const ACTIVE_STATES = new Set(['pending','running','approval'])
+const RESOURCE_PERIOD = 4000
+const RESOURCE_TIMEOUT = 3500
+const tasks = new Map()
+
+/** @param {string} text 单独展示任务提示。 */
+function show_note(text) {
+  elements.note.textContent = text
+  elements.note.hidden = !text
+  if (text && elements.workspace.hidden) elements.hint.textContent = text
+}
+
+/** @param {object} task 当前任务 @param {string} action 只允许本次版本的明确选择。 */
+function create_decision(task,action) {
+  const button = document.createElement('button')
+  const confirm = action === 'confirm'
+  button.className = action
+  button.textContent = confirm ? '确认本次操作' : '立即取消'
+  button.onclick = () => {
+    const {id,revision} = task
+    const record = tasks.get(id)
+    if (record?.task !== task || session?.socket?.readyState !== WebSocket.OPEN) return
+    if (confirm && (task.state !== 'approval' || record.confirmed)) return
+    session.socket.send(JSON.stringify({type:'decision',id,revision,action}))
+    if (confirm) record.confirmed = true
+    else record.cancelled = true
+    button.disabled = true
+    if (!confirm) record.card.querySelector('.confirm')?.setAttribute('disabled','')
+    button.textContent = confirm ? '已提交确认' : '已请求取消'
+  }
+  return button
+}
+
+/** @param {object} record 仅高风险任务显示确认，保留取消入口。 */
+function add_decisions(record) {
+  const {task,card,confirmed,cancelled} = record
+  if (!ACTIVE_STATES.has(task.state)) return
+  if (cancelled) return card.append('已请求取消')
+  if (task.state === 'approval') {
+    card.append(confirmed ? '已提交确认 ' : create_decision(task,'confirm'))
+  }
+  card.append(create_decision(task,'cancel'))
+}
+
+/** @param {object} task 记录服务端实际步骤 @param {HTMLElement} history 复用历史节点。 */
+function record_step(task,history) {
+  if (!history.firstChild) {
+    const summary = document.createElement('summary')
+    summary.textContent = '查看执行过程'
+    history.append(summary,document.createElement('ol'))
+  }
+  const step = document.createElement('li')
+  step.textContent = [TASK_STATES[task.state],task.name || task.label,task.detail].filter(Boolean).join(' · ')
+  const list = history.lastChild
+  if (list.lastChild?.textContent !== step.textContent) list.append(step)
+  history.hidden = list.childElementCount < 2
+}
+
+/** @param {object} task 按任务编号更新状态和操作历史，平均查找时间 O(1)。 */
+function display_task(task) {
+  if (!Object.hasOwn(TASK_STATES,task.state)) return
+  const previous = tasks.get(task.id)
+  if (previous && previous.task.revision > task.revision) return
+  const card = previous?.card || document.createElement('article')
+  const history = previous?.history || document.createElement('details')
+  const caption = document.createElement('small')
+  const label = document.createElement('span')
+  const state = document.createElement('b')
+  const detail = document.createElement('p')
+  label.textContent = task.name || task.label || '后台操作'
+  state.textContent = TASK_STATES[task.state]
+  detail.textContent = task.detail || ''
+  caption.append(label,state)
+  card.dataset.state = task.state
+  card.replaceChildren(caption,detail)
+  const same = previous && previous.task.revision === task.revision
+  const record = {task,card,history,confirmed:same && previous.confirmed,cancelled:same && previous.cancelled}
+  tasks.set(task.id,record)
+  add_decisions(record)
+  record_step(task,history)
+  card.append(history)
+  elements.tasks.prepend(card)
+  elements.tasks.scrollTop = 0
+  elements.taskTab.classList.toggle('pending',!!elements.tasks.querySelector('[data-state="approval"]'))
+  if (task.state === 'approval') {
+    switch_view('task')
+    elements.workspace.scrollTop = 0
+  }
+}
+/** @param {object} packet 接收实际任务状态和提示。 */
+function handle_task(packet) {
+  if (packet.type === 'workspace') {
+    elements.inventory.textContent = '当前 · '+(packet.active || '空闲')+'    后台 · '+(packet.apps.join(' / ') || '无应用')
+    elements.goal.hidden = !packet.plan
+    elements.goal.textContent = packet.plan
+    elements.fileList.hidden = !packet.files.length
+    elements.fileNames.textContent = packet.files.join('\n')
+    return
+  }
+  if (packet.type === 'pointer') return queue_frame(packet)
+  if (packet.type === 'task') display_task(packet)
+  if (packet.type === 'note') show_note(packet.text)
+}
+
+/** 结束后保留日志，失联中的任务不推断执行结果。 */
+function clear_workspace() {
+  for (const {task,card} of tasks.values()) {
+    if (!ACTIVE_STATES.has(task.state)) continue
+    card.querySelectorAll('button').forEach(button => button.remove())
+    card.querySelector('b').textContent = '已断开，结果未知'
+    card.dataset.state = 'unknown'
+  }
+  tasks.clear()
+  elements.taskTab.classList.remove("pending")
+  elements.fileList.hidden = elements.goal.hidden = true
+  elements.inventory.textContent = '可以让我操作网页或应用，进度会显示在这里。'
+  elements.mode.textContent = '联网和高风险操作需确认'
+  show_note('')
+}
+
+/** @param {string} title 设备名 @param {string} usage 实际用量。 */
+function resource_row(title,usage) {
+  const line = document.createElement('div')
+  const name = document.createElement('b')
+  name.textContent = title
+  line.append(name,usage)
+  return line
+}
+
+/** @param {object} reading 生成资源读数，时间和空间 O(显卡数量)。 */
+function render_resources(reading) {
+  const rows = []
+  for (const gpu of reading.gpus || []) {
+    const usage = Number.isFinite(gpu.util) ? ' · 负载 ' + gpu.util + '%' : ''
+    rows.push(resource_row(gpu.name,'显存 ' + gpu.used + ' / ' + gpu.total + ' MiB' + usage))
+  }
+  if (Number.isFinite(reading.ram_used) && Number.isFinite(reading.ram_total)) {
+    rows.push(resource_row('内存',reading.ram_used.toFixed(1) + ' / ' + reading.ram_total.toFixed(1) + ' GiB'))
+  }
+  elements.resources.replaceChildren(...(rows.length ? rows : ['暂无资源读数']))
+}
+
+/** @returns {Promise<void>} 独立刷新，超时或错误不影响音视频。 */
+async function refresh_resources() {
+  try {
+    const response = await fetch('/resources',{cache:'no-store',signal:AbortSignal.timeout(RESOURCE_TIMEOUT)})
+    if (!response.ok) throw new Error(String(response.status))
+    render_resources(await response.json())
+    elements.resources.title = ''
+  } catch (error) {
+    elements.resources.textContent = '资源读数暂不可用，稍后自动重试。'
+    elements.resources.title = error.message
+  }
+}
+
+refresh_resources()
+setInterval(refresh_resources,RESOURCE_PERIOD)
+/** @param {MediaStream|null} stream 停止指定设备。 */
+function release_stream(stream) {
+  stream?.getTracks().forEach(track => track.stop())
+}
+
+/** @param {boolean} enabled 更新视频控制。 */
+function show_camera(enabled) {
+  elements.camera.setAttribute('aria-pressed',String(enabled))
+  elements.camera.querySelector('span').textContent = enabled ? '关闭视频' : '开启视频'
+  select_preview(enabled)
+
+  if (!enabled) draw_wave(0,0)
+}
+
+/** 立即取消获取中的权限请求并释放预览。 */
+function close_camera() {
+  elements.share.querySelector("span").textContent='共享屏幕'
+  elements.share.setAttribute('aria-pressed','false')
+  camera_request = null
+  release_stream(elements.preview.srcObject)
+  elements.preview.srcObject = null
+  show_camera(false)
+}
+
+/** @returns {Promise<void>} 允许在通话前预览摄像头。 */
+async function toggle_camera(screen=false) {
+  if (camera_request) {
+    const wasScreen=elements.share.getAttribute('aria-pressed')==='true'
+    close_camera()
+    if (wasScreen===screen) return
+  }
+  const request = Symbol()
+  camera_request = request
+  elements.camera.querySelector('span').textContent = '取消开启'
+  elements.notice.textContent = ''
+  try {
+    const stream = screen ? await navigator.mediaDevices.getDisplayMedia({video:true,audio:false}) :
+      await navigator.mediaDevices.getUserMedia({video:{width:{ideal:MAX_EDGE}}})
+    if (request !== camera_request) return release_stream(stream)
+    stream.getVideoTracks()[0].onended = () => {
+      if (request !== camera_request) return
+      close_camera()
+      elements.notice.textContent = '摄像头已断开，可重新开启视频。'
+    }
+    elements.preview.srcObject = stream
+    show_camera(true)
+    if (screen) {
+      elements.camera.setAttribute('aria-pressed','false')
+      elements.camera.querySelector('span').textContent='开启视频'
+      elements.share.querySelector("span").textContent='停止共享'
+      elements.share.setAttribute('aria-pressed','true')
+    }
+  } catch (error) {
+    if (request !== camera_request) return
+    close_camera()
+    elements.notice.textContent = '无法打开视频源，请检查选择和浏览器权限。' + error.name
+  }
+}
+
+/** @returns {string} 等比例缩放为 JPEG，时间和空间均为 O(像素数)。 */
+function capture_image() {
+  const preview = elements.preview
+  if (!preview.srcObject || preview.readyState < 2 || !preview.videoWidth) return ''
+  const scale = Math.min(1,MAX_EDGE / Math.max(preview.videoWidth,preview.videoHeight))
+  frame.width = Math.round(preview.videoWidth * scale)
+  frame.height = Math.round(preview.videoHeight * scale)
+  frame.getContext('2d').drawImage(preview,0,0,frame.width,frame.height)
+  return frame.toDataURL('image/jpeg',0.78).split(',')[1]
+}
+
+/** @param {boolean} muted 静音时禁用麦克风轨道并丢弃当前帧。 */
+function set_mute(muted) {
+  session.muted = muted
+  session.microphone.getAudioTracks()[0].enabled = !muted
+  session.recorder?.port.postMessage(muted)
+  elements.mute.setAttribute('aria-pressed',String(muted))
+  elements.mute.querySelector('span').textContent = muted ? '解除静音' : '静音'
+}
+
+/** 在音频线程聚合每秒单声道 PCM16LE，时间和空间均为 O(采样率)。 */
+class FrameRecorder extends (globalThis.AudioWorkletProcessor || Object) {
+  constructor() {
+    super()
+    this.reset_buffer()
+    this.floor = 0.002
+    this.voiced = this.quiet = 0
+    this.talking = false
+    this.port.onmessage = event => {
+      this.muted = event.data
+      if (this.muted) new Uint8Array(this.buffer.buffer).fill(0)
+    }
+  }
+
+  /** 为下一秒分配独立缓冲区。 */
+  reset_buffer() {
+    this.buffer = new DataView(new ArrayBuffer(sampleRate * 2))
+    this.offset = 0
+  }
+
+  /** Audio-thread onset detection, independent of the one-second model frame. */
+  detect_voice(samples) {
+    if (!samples?.length || this.muted) {
+      this.voiced = this.quiet = 0
+      this.talking = false
+      return
+    }
+    let power = 0
+    for (const sample of samples) power += sample * sample
+    const rms = Math.sqrt(power/samples.length)
+    const duration = samples.length/sampleRate
+    const loud = rms > Math.max(0.009, this.floor*3.2)
+    if (!loud) this.floor += 0.04*(Math.min(0.025,rms)-this.floor)
+    this.voiced = loud ? this.voiced+duration : Math.max(0,this.voiced-duration*1.5)
+    this.quiet = loud ? 0 : this.quiet+duration
+    if (!this.talking && this.voiced >= 0.080) {
+      this.talking = true
+      this.port.postMessage({kind:'onset',clock:currentTime})
+    }
+    if (this.quiet >= 0.22) {
+      this.talking = false
+      this.voiced = 0
+    }
+  }
+
+  /** @param {Float32Array[][]} inputs 浏览器重采样后的输入。 */
+  process(inputs) {
+    this.detect_voice(inputs[0][0])
+    for (const sample of inputs[0][0] || []) {
+      const value = this.muted ? 0 : Math.min(1,Math.max(-1,sample))
+      this.buffer.setInt16(this.offset,value < 0 ? value * 32768 : value * 32767,true)
+      this.offset += 2
+      if (this.offset === this.buffer.byteLength) {
+        this.port.postMessage(this.buffer.buffer,[this.buffer.buffer])
+        this.reset_buffer()
+      }
+    }
+    return true
+  }
+}
+
+/** @param {AudioContext} context 注册本页提供的录音处理器。 */
+async function install_recorder(context) {
+  const source = FrameRecorder.toString() + "\nregisterProcessor('recorder',FrameRecorder)"
+  const url = URL.createObjectURL(new Blob([source],{type:'text/javascript'}))
+  try {
+    await context.audioWorklet.addModule(url)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/** @param {object} call 当前通话 @param {ArrayBuffer} samples 一秒音频。 */
+function check_input(call,samples){
+  if(call.textOnly){elements.levels.textContent='仅打字模式 · 麦克风未开启';return}
+  if(call.muted){elements.levels.textContent='麦克风已静音，点击解除静音';return}
+  let peak=0
+  for(const value of new Int16Array(samples))peak=Math.max(peak,Math.abs(value))
+  call.zeros=peak===0?(call.zeros||0)+1:0
+  const state=call.zeros>=3?'输入全静音，请检查耳机静音键或切换麦克风':peak?'输入 '+Math.round(20*Math.log10(peak/32768))+' dBFS':'等待声音'
+  elements.levels.textContent=state+' · 已收语音 '+(call.packets||0)+' 段 · '+(call.context.state==='running'?'播放就绪':'点击试听恢复播放')
+}
+function send_chunk(call,samples) {
+  if(call===session) check_input(call,samples)
+  if (call !== session || call.socket.readyState !== WebSocket.OPEN) return
+  if (call.socket.bufferedAmount > MAX_PENDING_BYTES) return end_call('发送积压，请重新连接。')
+  try {
+    const bytes = new Uint8Array(samples)
+    if (call.muted) bytes.fill(0)
+    const audio = btoa(String.fromCharCode(...bytes))
+    call.socket.send(JSON.stringify({type:'chunk',audio,image:capture_image()}))
+  } catch (error) {
+    end_call('采集失败，' + error.message)
+  }
+}
+
+/** @param {object} call 仅在服务端就绪后启动录音。 */
+function begin_recording(call) {
+  if (call.recorder) return
+  if(call.textOnly){
+    call.silentTimer=setInterval(()=>send_chunk(call,new ArrayBuffer(SAMPLE_RATE*2)),1000)
+  }else{
+  const source = call.inputSource = call.context.createMediaStreamSource(call.microphone)
+  call.recorder = new AudioWorkletNode(call.context,'recorder',{channelCount:1,channelCountMode:'explicit'})
+  call.recorder.port.onmessage = event => {
+    if (event.data.kind === 'onset') return barge_in(call,event.data.clock)
+    send_chunk(call,event.data)
+  }
+  source.connect(call.recorder).connect(call.context.destination)
+  source.connect(call.input_meter)
+  set_mute(call.muted)
+  }
+  elements.interrupt.hidden=false
+  enable_command(true)
+  elements.mode.textContent = '联网和高风险操作需确认'
+  call.started = performance.now()
+  document.body.classList.add('live')
+  elements.connection.textContent = '通话中'
+  elements.headline.textContent = '正在聆听'
+  elements.hint.textContent = call.textOnly?'在对话框输入指令，按回车发送。':'直接说话即可打断回复。使用耳机可以减少回声。'
+  update_display(call)
+}
+
+/** Cut local output at speech onset. Only an explicit stop cancels work. */
+function barge_in(call,clock) {
+  if (call !== session || call.muted || call.socket.readyState !== WebSocket.OPEN) return
+  if (!call.sources.size && !current_reply && !call.decoding) return
+  const dispatch = Math.max(0,Math.round((call.context.currentTime-clock)*1000))
+  interrupt_playback(call)
+  call.silenceUntil = performance.now()+600
+  call.socket.send(JSON.stringify({type:'barge',dispatch}))
+  elements.hint.textContent = '已打断播报，正在听你说话'
+}
+const MIN_BUFFER = 0.100
+const MAX_BUFFER = 0.320
+const INITIAL_BUFFER = 0.160
+const CLOCK_TOLERANCE = 0.005
+const JITTER_WEIGHT = 0.25
+const RECOVERY_BOOST = 0.065
+const SAFE_HEADROOM = 0.060
+
+/** @returns {object} 会话级音频统计。时间和空间 O(1)。 */
+function create_playback() {
+  return {turn:0,last:null,target:INITIAL_BUFFER,jitter:0,underruns:0,last_report:-SECOND}
+}
+
+/** @param {object} call 停止播放和排队解码，保留本次会话统计。 */
+function interrupt_playback(call) {
+  call.generation++
+  call.next_time = 0
+  call.playback.turn++
+  call.playback.last = null
+  call.queue = Promise.resolve()
+  for (const source of call.sources) source.stop()
+  call.sources.clear()
+  current_reply = null
+}
+
+/** @param {object} playback 自适应状态 @param {object} timing 包到达信息 @param {number} ahead 当前排队秒数。 */
+function adjust_buffer(playback,timing,ahead) {
+  const last = playback.last
+  if (last?.turn !== timing.turn) return
+  const delay = Math.max(0,timing.arrival - last.arrival - last.duration)
+  const missed = ahead < -CLOCK_TOLERANCE
+  if (missed) playback.underruns++
+  playback.jitter += JITTER_WEIGHT * (Math.min(delay,MAX_BUFFER) - playback.jitter)
+  const pressure = Math.max(0,SAFE_HEADROOM - Math.max(0,ahead))
+  const goal = MIN_BUFFER + playback.jitter * 2 + pressure
+  const target = missed ? playback.target + RECOVERY_BOOST : playback.target + JITTER_WEIGHT * (goal - playback.target)
+  playback.target = Math.min(MAX_BUFFER,Math.max(MIN_BUFFER,target))
+}
+
+/** @param {object} call 当前通话 @param {AudioBuffer} buffer 音频 @param {object} timing 包到达信息。 */
+function schedule_audio(call,buffer,timing) {
+  const {context,playback} = call
+  const now = context.currentTime
+  const ahead = call.next_time - now
+  adjust_buffer(playback,timing,ahead)
+  const start = ahead > 0 ? call.next_time : now + playback.target
+  const source = context.createBufferSource()
+  source.buffer = buffer
+  source.connect(call.gain)
+  source.onended = () => call.sources.delete(source)
+  source.start(start)
+  call.sources.add(source)
+  call.next_time = start + buffer.duration
+  playback.last = {...timing,duration:buffer.duration}
+}
+
+/** @param {object} call 当前通话 @param {string} audio 完整 WAV 的 Base64。 */
+function enqueue_audio(call,audio) {
+  if (performance.now() < call.silenceUntil) return
+  call.packets = (call.packets || 0) + 1
+  const timing = {turn:call.playback.turn,arrival:call.context.currentTime}
+  const generation = call.generation
+  const valid = () => session === call && generation === call.generation
+  call.queue = call.queue.then(async () => {
+    if (!valid()) return
+    if (call.context.state === 'suspended') await call.context.resume()
+    if (!valid()) return
+    const bytes = Uint8Array.from(atob(audio),character => character.charCodeAt(0))
+    call.decoding = true
+    let buffer
+    try { buffer = await call.context.decodeAudioData(bytes.buffer) }
+    finally { call.decoding = false }
+    if (valid()) schedule_audio(call,buffer,timing)
+  }).catch(error => {
+    if (valid()) elements.notice.textContent = '一段回复无法播放，' + error.message
+  })
+}
+
+/** @param {object} call 上报 Web Audio 当前调度余量 @param {number} elapsed 会话毫秒数。 */
+function report_playback(call,elapsed) {
+  const playback = call.playback
+  const buffer_ms = Math.round(Math.max(0,call.next_time - call.context.currentTime) * SECOND)
+  const target_ms = Math.round(playback.target * SECOND)
+  const underruns = playback.underruns
+  const message = '播放缓冲 ' + buffer_ms + ' ms · 起播目标 ' + target_ms + ' ms · 欠载 ' + underruns + ' 次'
+  if (elements.playback.textContent !== message) elements.playback.textContent = message
+  if (elapsed - playback.last_report < SECOND || call.socket.readyState !== WebSocket.OPEN) return
+  playback.last_report = elapsed
+  call.socket.send(JSON.stringify({type:'playback',buffer_ms,target_ms,underruns}))
+}
+/** @returns {HTMLElement} 每轮创建一段回复。 */
+function create_reply(author = 'MiniCPM-o') {
+  const article = document.createElement('article')
+  const caption = document.createElement('small')
+  const timestamp = document.createElement('time')
+  const paragraph = document.createElement('p')
+  timestamp.textContent = new Date().toLocaleTimeString('zh-CN',{hour12:false})
+  caption.append(author,timestamp)
+  article.append(caption,paragraph)
+  elements.log.append(article)
+  elements.clear.disabled = false
+  return paragraph
+}
+
+/** @param {string} message 追加纯文本，保留用户的滚动位置。 */
+function append_text(message) {
+  if (!message) return
+  const log = elements.log
+  const at_end = log.scrollHeight - log.clientHeight - log.scrollTop < 48
+  current_reply ??= create_reply()
+  current_reply.append(message)
+  if (at_end) log.scrollTop = log.scrollHeight
+}
+
+/** @param {object} call 当前通话 @param {object} packet 服务端事件。 */
+function receive_packet(call,packet) {
+  switch (packet.type) {
+    case 'ready': return begin_recording(call)
+    case 'audio': return enqueue_audio(call,packet.audio)
+    case 'text': return append_text(packet.text)
+    case 'turn': call.playback.turn++; current_reply = null; return
+    case 'listen': return interrupt_playback(call)
+    case 'status': elements.hint.textContent = packet.text; return
+    case 'error': return end_call(packet.text || '模型服务发生错误。')
+    default: return handle_task(packet)
+  }
+}
+
+/** @param {object} call 建立同源连接。 */
+function connect_service(call) {
+  const url = new URL('/live',location.href)
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const socket = call.socket = new WebSocket(url)
+  elements.hint.textContent = '正在连接本地模型…'
+  socket.onopen = () => {
+    if (session !== call) return
+    const start = {type:'start',video:!!elements.preview.srcObject}
+
+    socket.send(JSON.stringify(start))
+    elements.hint.textContent = '正在等待模型就绪…'
+  }
+  socket.onmessage = event => {
+    if (session !== call) return
+    try {
+      receive_packet(call,JSON.parse(event.data))
+    } catch (error) {
+      end_call('无法处理服务响应，' + error.message)
+    }
+  }
+  socket.onclose = event => {
+    if (session === call) end_call(event.reason || '连接已断开，请检查本地服务后重试。')
+  }
+}
+
+/** @param {object} call 配置回声消除、增益和输入输出电平。 */
+async function configure_audio(call) {
+  const context = call.context = new AudioContext({sampleRate:SAMPLE_RATE})
+  await context.resume()
+  if (session !== call) return
+  const audio = microphone_options()
+  const stream = await navigator.mediaDevices.getUserMedia({audio})
+  if (session !== call) return release_stream(stream)
+  call.microphone = stream
+  await list_devices()
+  if(session!==call)return release_stream(stream)
+  await select_sink(context)
+  stream.getAudioTracks()[0].onended = () => {
+    if (session === call) end_call('麦克风已断开，请检查设备后重新开始。')
+  }
+  call.input_meter = context.createAnalyser()
+  call.output_meter = context.createAnalyser()
+  call.gain = context.createGain()
+  call.gain.gain.value = elements.volume.valueAsNumber / 100
+  call.gain.connect(call.output_meter).connect(context.destination)
+  elements.mute.disabled = false
+  set_mute(false)
+  await install_recorder(context)
+}
+
+/** @returns {Promise<void>} 用户点击后才获取麦克风。 */
+function microphone_options(){
+  const selected=elements.micChoice.value
+  return {channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true,
+    ...(selected?{deviceId:{exact:selected}}:{})}
+}
+async function list_devices(){
+  if(!navigator.mediaDevices?.enumerateDevices)return
+  const devices=await navigator.mediaDevices.enumerateDevices().catch(()=>[])
+  for(const [kind,selector] of [['audioinput',elements.micChoice],['audiooutput',elements.speakerChoice]]){
+    const old=selector.value
+    selector.length=1
+    for(const device of devices.filter(d=>d.kind===kind&&d.deviceId&&d.label&&d.deviceId!=='default')){
+      selector.add(new Option(device.label,device.deviceId))
+    }
+    if([...selector.options].some(o=>o.value===old))selector.value=old
+  }
+  elements.speakerChoice.hidden=!AudioContext.prototype.setSinkId
+}
+async function select_sink(context){
+  if(context?.setSinkId && (elements.speakerChoice.value||context.sinkId)){
+    try{await context.setSinkId(elements.speakerChoice.value)}
+    catch{elements.notice.textContent='无法切换播放设备，请检查浏览器权限。'}
+  }
+}
+elements.speakerChoice.onchange=()=>select_sink(session?.context)
+elements.micChoice.onchange=async()=>{
+  const call=session
+  if(!call?.microphone||!call.recorder)return
+  try{
+    const replacement=await navigator.mediaDevices.getUserMedia({audio:microphone_options()})
+    if(session!==call)return release_stream(replacement)
+    const source=call.context.createMediaStreamSource(replacement)
+    const previous=call.microphone
+    previous.getAudioTracks()[0].onended=null
+    call.inputSource.disconnect()
+    call.inputSource=source
+    call.microphone=replacement
+    replacement.getAudioTracks()[0].onended=()=>{if(session===call)end_call('麦克风已断开')}
+    source.connect(call.recorder)
+    source.connect(call.input_meter)
+    set_mute(call.muted)
+    release_stream(previous)
+    call.zeros=0
+  }catch{elements.notice.textContent='麦克风切换失败，请检查设备权限。'}
+}
+elements.testSound.onclick=async()=>{
+  const context=session?.context||new AudioContext()
+  try{
+    await context.resume()
+    await select_sink(context)
+    const tone=context.createOscillator(),level=context.createGain()
+    tone.frequency.value=523
+    level.gain.value=0.07*elements.volume.valueAsNumber/100
+    tone.connect(level).connect(context.destination)
+    tone.onended=()=>{if(session?.context!==context)context.close().catch(()=>{})}
+    tone.start()
+    tone.stop(context.currentTime+.35)
+  }catch{elements.notice.textContent='播放失败，请检查浏览器和输出设备。'}
+}
+list_devices()
+elements.textOnly.onclick=()=>start_call(true)
+async function start_call(textOnly=false) {
+  switch_view(textOnly ? "chat" : "home")
+  elements.textOnly.hidden=true
+  const call = session = {textOnly,muted:textOnly,sources:new Set(),playback:create_playback(),generation:0,queue:Promise.resolve(),next_time:0}
+  document.body.classList.add('active')
+  elements.mode.textContent = '联网和高风险操作需确认'
+  elements.notice.textContent = ''
+  elements.duration.textContent = '00:00'
+  elements.connection.textContent = '连接中'
+  elements.headline.textContent = '正在准备通话'
+  elements.hint.textContent = '请允许浏览器使用麦克风。'
+  elements.call.querySelector('span').textContent = '结束通话'
+  try {
+    if (textOnly) {
+      call.context=new AudioContext()
+      await call.context.resume()
+      if(session!==call) return
+      await select_sink(call.context)
+      call.output_meter=call.context.createAnalyser()
+      call.gain=call.context.createGain()
+      call.gain.gain.value=elements.volume.valueAsNumber/100
+      call.gain.connect(call.output_meter).connect(call.context.destination)
+      connect_service(call)
+      return
+    }
+    if (!navigator.mediaDevices) throw new Error('请使用 localhost 或 HTTPS 打开页面。')
+    await configure_audio(call)
+    if (session === call) connect_service(call)
+  } catch (error) {
+    if (session === call) end_call('请检查麦克风权限和音频设备。' + error.message)
+  }
+}
+
+/** @param {string} reason 统一清理断线、错误和主动结束。 */
+function end_call(reason = '') {
+  const call = session
+  session = null
+  clear_workspace()
+  enable_command(false)
+  elements.snapshot.removeAttribute('src')
+  elements.caption.textContent = ''
+  close_camera()
+  if (!call) return
+  interrupt_playback(call)
+  elements.interrupt.hidden=true
+  elements.textOnly.hidden=false
+  clearInterval(call.silentTimer)
+  call.socket?.close()
+  call.recorder?.disconnect()
+  call.recorder?.port.close()
+  release_stream(call.microphone)
+  call.context?.close()
+  document.body.classList.remove('live','active')
+  elements.mute.disabled = true
+  elements.mute.setAttribute('aria-pressed','false')
+  elements.mute.querySelector('span').textContent = '静音'
+  elements.call.querySelector('span').textContent = '开始通话'
+  elements.level.value = 0
+  elements.levels.textContent="开始通话后检测麦克风"
+  elements.connection.textContent = '未连接'
+  elements.headline.textContent = reason ? '通话已中断' : '通话已结束'
+  elements.hint.textContent = '点击开始通话，重新连接。'
+  elements.notice.textContent = reason
+}
+
+const samples = new Float32Array(1024)
+const reduced_motion = matchMedia('(prefers-reduced-motion: reduce)')
+const drawing = elements.wave.getContext('2d')
+const LINES = 128
+const POINTS = 220
+
+/** @param {AnalyserNode} analyser 计算实际音量的均方根，时间 O(样本数)。 */
+function measure_level(analyser) {
+  analyser.getFloatTimeDomainData(samples)
+  let energy = 0
+  for (const sample of samples) energy += sample * sample
+  return Math.min(1,Math.sqrt(energy / samples.length) * 6)
+}
+
+/** @param {number} radius 固定星点分布，避免重绘时闪烁。 */
+function paint_dust(radius){
+  for(let i=1;i<=340;i++){
+    const angle=i*2.399963
+    const distance=radius*(1+2.1*((i*137)%341)/341)
+    drawing.fillStyle='rgba(147,209,255,'+(0.48*(1-i%7/8)/distance*radius)+')'
+    drawing.beginPath()
+    drawing.arc(distance*Math.cos(angle),distance*Math.sin(angle),radius*(0.003+i%5*0.001),0,Math.PI*2)
+    drawing.fill()
+  }
+}
+
+/** @param {number} radius 光晕范围。 */
+function paint_halo(radius){
+  const halo=drawing.createRadialGradient(0,0,0,0,0,radius*1.16)
+  halo.addColorStop(0,'#254fb426')
+  halo.addColorStop(.58,'#356ded4a')
+  halo.addColorStop(1,'#3984ff00')
+  drawing.fillStyle=halo
+  drawing.fillRect(-radius*2,-radius*2,radius*4,radius*4)
+}
+
+/** @param {number} radius 球体半径 @param {number} layer 光带截面 @param {number} phase 声音相位 */
+function trace_ribbon(radius,layer,phase){
+  const turn=layer*2*Math.PI
+  drawing.beginPath()
+  for(let j=0;j<=POINTS;j++){
+    const angle=j*2*Math.PI/POINTS
+    const twist=turn+angle*2+phase*.55
+    const depth=Math.sin(twist)
+    const distance=radius*(.655+.306*Math.cos(twist)+.064*Math.sin(3*angle+turn+phase))
+    const horizontal=distance*Math.cos(angle)+radius*.09*depth
+    const vertical=distance*Math.sin(angle)+radius*.31*Math.sin(turn+phase)*Math.cos(angle+.5)
+    drawing.lineTo(horizontal,vertical)
+  }
+  drawing.closePath()
+  drawing.globalAlpha=.18+.10*Math.cos(turn*3)+.19*Math.pow(Math.cos(turn*2),12)
+  drawing.stroke()
+}
+
+/** @param {number} amplitude 电平 @param {number} phase 声音相位。时间 O(线数 × 采样点数)，额外空间 O(采样点数)。 */
+function draw_wave(amplitude,phase){
+  const {width,height}=elements.wave
+  const radius=Math.min(width,height)*(.419+.033*amplitude)
+  if(!radius)return
+  drawing.clearRect(0,0,width,height)
+  drawing.save()
+  drawing.translate(width/2,height/2)
+  paint_dust(radius)
+  paint_halo(radius)
+  const shade=drawing.createLinearGradient(-radius,-radius,radius,radius)
+  shade.addColorStop(0,'#66faff')
+  shade.addColorStop(.35,'#2dcfff')
+  shade.addColorStop(.57,'#4069ff')
+  shade.addColorStop(.83,'#aa78ff')
+  shade.addColorStop(1,'#ffaaff')
+  drawing.strokeStyle=shade
+  drawing.globalCompositeOperation='lighter'
+  drawing.lineWidth=Math.max(.65,radius*.005)
+  for(let i=0;i<LINES;i++)trace_ribbon(radius,i/LINES,phase)
+  drawing.restore()
+}
+
+/** @param {number} seconds 已通话秒数。 */
+function format_duration(seconds) {
+  return [Math.floor(seconds / 60),seconds % 60].map(value => String(value).padStart(2,'0')).join(':')
+}
+
+/** @param {object} call 根据真实输入与播放电平更新显示。 */
+function update_display(call) {
+  if (session !== call) return
+  const elapsed = performance.now() - call.started
+  report_playback(call,elapsed)
+  const input = call.muted ? 0 : measure_level(call.input_meter)
+  const amplitude = Math.max(input,measure_level(call.output_meter))
+  elements.duration.textContent = format_duration(Math.floor(elapsed / SECOND))
+  elements.level.value = input
+  const title = call.sources.size ? '模型正在说话' : call.textOnly ? '文字对话' : call.muted ? '麦克风已静音' : '正在聆听'
+  if (elements.headline.textContent !== title) elements.headline.textContent = title
+  if (!elements.wave.hidden && !reduced_motion.matches) {
+    call.phase = (call.phase || 0) + amplitude * 0.2
+    draw_wave(amplitude,call.phase)
+  }
+  setTimeout(() => update_display(call),50)
+}
+
+/** 适配不同窗口宽度和屏幕像素比。 */
+function resize_wave() {
+  if (elements.wave.hidden) return
+  const ratio = Math.min(2,devicePixelRatio)
+  elements.wave.width = elements.wave.clientWidth * ratio
+  elements.wave.height = elements.wave.clientHeight * ratio
+  draw_wave(0,0)
+}
+
+new ResizeObserver(resize_wave).observe(elements.wave)
+// Keep all controls in this browser session, without OS hotkeys or synthetic input.
+let floating
+if (window.chrome?.webview) {
+  document.body.classList.add('desktop')
+  elements.floatBar.title = '切换置顶'
+  elements.floatBar.setAttribute('aria-label','切换置顶')
+  elements.floatBar.title = '切换紧凑置顶和完整窗口'
+}
+function update_bar(panel) {
+  const bar = panel.document
+  const latest = elements.tasks.querySelector('article')
+  bar.querySelector('strong').textContent = elements.headline.textContent
+  bar.querySelector('p').textContent = elements.inventory.textContent
+  bar.querySelector('output').textContent = latest?.querySelector('small')?.textContent || '等待任务'
+  bar.querySelector('#toggle').textContent = session ? '结束' : '开始'
+  bar.querySelector('#stop').disabled = elements.interrupt.hidden
+  const image = bar.querySelector('img')
+  image.hidden = !elements.snapshot.hasAttribute('src') || !session
+  if (!image.hidden && image.src !== elements.snapshot.src) image.src = elements.snapshot.src
+}
+elements.floatBar.onclick = async () => {
+  if (window.chrome?.webview) return window.chrome.webview.postMessage('compact')
+  if (floating && !floating.closed) return floating.focus()
+  try {
+    floating = window.documentPictureInPicture ?
+      await documentPictureInPicture.requestWindow({width:420,height:300}) :
+      window.open('about:blank','_blank','popup,width=420,height=300')
+    if (!floating) throw Error('blocked')
+    const bar = floating.document
+    bar.title = 'EIKO · 后台助手'
+    bar.body.innerHTML = '<strong></strong><p></p><output></output><div><button id="toggle"></button><button id="stop">打断并停止任务</button></div><img hidden alt="独立窗口">'
+    const style = bar.createElement('style')
+    style.textContent = 'body{font:14px system-ui;color:#edf6ff;background:#101827;margin:15px}strong{color:#87e8ff}p{margin:6px 0}button{cursor:pointer;border:1px solid #ccdedc;border-radius:16px;padding:7px 14px;background:#213450;color:white;margin:9px 8px 8px 0}img{width:100%;max-height:46vh;object-fit:contain}'
+    bar.head.append(style)
+    bar.querySelector('#toggle').onclick = () => elements.call.click()
+    bar.querySelector('#stop').onclick = () => elements.interrupt.click()
+    update_bar(floating)
+    const observer = new MutationObserver(()=>update_bar(floating))
+    observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['src','hidden']})
+    floating.addEventListener('pagehide',()=>observer.disconnect(),{once:true})
+  } catch { show_note('浏览器未允许悬浮窗，请使用主界面。') }
+}
+window.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && session && !event.repeat) elements.interrupt.click()
+})
+elements.call.onclick = () => session ? end_call() : start_call()
+elements.interrupt.onclick = () => {
+  if (!session || session.socket?.readyState !== WebSocket.OPEN) return
+  interrupt_playback(session)
+  session.silenceUntil = performance.now()+600
+  session.socket.send(JSON.stringify({type:'interrupt'}))
+}
+elements.camera.onclick = () => toggle_camera(false)
+elements.share.onclick = () => toggle_camera(true)
+elements.mute.onclick = () => set_mute(!session.muted)
+elements.volume.oninput = () => {
+  if (session?.gain) session.gain.gain.value = elements.volume.valueAsNumber / 100
+}
+elements.clear.onclick = () => {
+  current_reply = null
+  elements.log.replaceChildren()
+  elements.clear.disabled = true
+}
+window.addEventListener('pagehide',() => end_call())
+</script>
+</html>

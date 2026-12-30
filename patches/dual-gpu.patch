@@ -1,0 +1,72 @@
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -6168,6 +6168,15 @@
+     llama_numa_init(params->numa);
+     
+     llama_model_params model_params = common_model_params_to_llama(*params);
++    // Keep autoregressive TTS on one GPU, with its own independent placement.
++    if (const char * card = std::getenv("SML_TTS_GPU")) {
++        if (std::strcmp(card, "0") == 0 || std::strcmp(card, "1") == 0) {
++            model_params.split_mode = LLAMA_SPLIT_MODE_NONE;
++            model_params.main_gpu = card[0] - '0';
++            model_params.tensor_split = nullptr;
++            LOG_INF("SML speech model CUDA%d\n", model_params.main_gpu);
++        }
++    }
+     model_params.partial_load = true;  // TTS GGUF contains extra tensors (emb_code, head_code, projector_*) beyond standard llama
+     model_params.moe_slot_bank = 0;
+ 
+@@ -13892,6 +13901,7 @@
+     float p_speak  = -1.0f;
+     int   decision = 0;
+ 
++    const auto sml_begin = std::chrono::steady_clock::now();
+     o5_window_reset_gen(ctx_omni);
+ 
+     for (int j = 0; j < max_new; j++) {
+@@ -13967,12 +13977,20 @@
+         free(hidden);
+     }
+ 
++    const auto sml_elapsed = std::chrono::duration<double, std::milli>(
++        std::chrono::steady_clock::now() - sml_begin).count();
++    int sml_content = 0;
+     std::string text;
+     for (llama_token t : unit_ids) {
+         if (llama_vocab_get_attr(vocab, t) & (LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_USER_DEFINED)) continue;
++        ++sml_content;
+         text += common_token_to_piece(ctx_omni->ctx_llama, t, false);
+     }
+ 
++    if (std::getenv("SML_TIMINGS")) {
++        std::fprintf(stderr, "SML_FRAME content=%d decode_ms=%.3f listen=%d\n",
++                     sml_content, sml_elapsed, int(is_listen));
++    }
+     ctx_omni->ls_last_p_speak.store(p_speak);
+     ctx_omni->ls_last_decision.store(decision);
+     if (p_speak >= 0.0f) {
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -1088,8 +1088,11 @@
+         shared_octx = nullptr;
+     }
+ 
++    const char * device_override = std::getenv("SML_TOKEN2WAV_DEVICE");
++    const std::string wav_device = device_override && *device_override ? device_override : "gpu:0";
++    LOG_INF("SML Token2Wav device: %s\n", wav_device.c_str());
+     omni_context * octx = omni_init(&p, media_type, use_tts, p.tts_bin_dir, /*tts_gpu_layers*/99,
+-                                     /*token2wav_device*/"gpu:0", duplex_mode,
++                                     wav_device, duplex_mode,
+                                      model, ctx, output_dir,
+                                      /*version_request*/ omni::OmniVersion::Auto,
+                                      /*fc_mode*/ fc_mode);
+@@ -2344,7 +2347,8 @@
+                 fail_fast(session_id, "input_mode_error");
+                 return;
+             }
+-            if (input_mode == "omni" && n_frames != 1) {
++            // Screen sharing and video can pause mid-call. Preserve live audio-only units.
++            if (input_mode == "omni" && n_frames > 1) {
+                 LOG_ERR("WS /backend: omni mode requires exactly 1 video frame, got %zu\n", n_frames);
+                 fail_fast(session_id, "input_mode_error");
+                 return;

@@ -1,0 +1,580 @@
+"""Non-blocking MiniCPM tool dispatcher. O(apps) inventory and one private executor per call."""
+import asyncio
+import base64
+from collections import deque
+import artifacts
+from app_pool import AppPool
+import io
+import logging
+import json
+import secrets
+import threading
+import time
+import attached_window
+from session_journal import SessionJournal
+from functools import partial
+
+from dataclasses import dataclass,field
+
+from aiohttp import web
+from PIL import Image
+
+import catalog
+import web_reader
+import dynamic_web
+import pointer
+from operations import usage
+from tools_omni import TOOLS,PROMPT
+from workbench import WRITES
+
+ORIGIN="127.0.0.1:8797"
+FIELDS={tool["function"]["name"]:tool["function"]["parameters"]["properties"] for tool in TOOLS}
+LABELS=dict(read_text="回读原文",append_text="追加并回读",replace_text="局部修改并回读",browse="后台浏览网页",find_apps="搜索应用",open_app="打开应用",observe="观察窗口",edit_text="输入并回读",
+            click="点击控件",move_pointer="移动独立光标",system_usage="检查资源",create_sheet="新建表格")
+LABELS.update(artifacts.LABELS,plan="任务计划",workspace="查看工作区",press_button="定位按钮",
+              read_page="浏览页面",follow_link="打开链接")
+LABELS.update(dynamic_web.LABELS,web_open="打开动态网站",uia_action="操作应用控件")
+DYNAMIC=set(dynamic_web.LABELS)|{"web_open"}
+CACHED=None
+FRAME_SIZE=(768,576)
+FRAME_QUALITY=86
+FRAME_TIMEOUT=4
+CAPTURE_INTERVAL=.48
+MAX_FRAME_AGE=2.5
+MAX_HISTORY=48
+MAX_OBSERVATION=1800
+CAPTURE_RETRY=1.0
+
+
+def encode_observation(frame: dict) -> str:
+    """Bound model-frame dimensions off the event loop. O(source pixels)."""
+    if not frame.get("image"):
+        return ""
+    with Image.open(io.BytesIO(base64.b64decode(frame["image"]))) as source:
+        picture=source.convert("RGB")
+    picture.thumbnail(FRAME_SIZE)
+    encoded=io.BytesIO()
+    picture.save(encoded,"JPEG",quality=FRAME_QUALITY)
+    return base64.b64encode(encoded.getvalue()).decode("ascii")
+
+
+def capture_front(handle: int) -> str:
+    """Capture only a selected and still-foreground app. O(window pixels)."""
+    if handle != attached_window.foreground_handle():
+        return ""
+    attached_window.ensure_visible_content(handle)
+    bounds=pointer.rectangle(handle)
+    if handle != attached_window.foreground_handle():
+        return ""
+    frame=pointer.render(handle,bounds.right-bounds.left,bounds.bottom-bounds.top)
+    if not frame or handle != attached_window.foreground_handle():
+        return ""
+    return encode_observation({"image":frame})
+
+
+async def preload(app: web.Application) -> None:
+    """Discover applications outside the WebSocket loop."""
+    global CACHED
+    CACHED=asyncio.create_task(asyncio.to_thread(catalog.discover))
+
+
+async def resources(request: web.Request) -> web.Response:
+    """Sample without blocking incoming speech."""
+    if request.host!=ORIGIN:
+        raise web.HTTPForbidden()
+    return web.json_response(await asyncio.to_thread(usage),headers={"Cache-Control":"no-store"})
+
+
+def validate(name: str, args: dict) -> None:
+    """Check the complete native function call, rejecting unknown fields."""
+    expected=FIELDS[name]
+    if set(args)!=set(expected):
+        raise ValueError("参数不完整，请按工具定义重试")
+    for key,spec in expected.items():
+        value=args[key]
+        if spec["type"]=="integer":
+            if type(value)!=int or not spec.get("minimum",0)<=value<=spec.get("maximum",1000):
+                raise ValueError("坐标或编号不合法")
+        elif not isinstance(value,str) or len(value)>4096 or "\0" in value:
+            raise ValueError("文本格式错误或过长")
+        elif len(value)>spec.get("maxLength",4096) or ("enum" in spec and value not in spec["enum"]):
+            raise ValueError("超出工具参数范围")
+        elif key!="query" and not value.strip():
+            raise ValueError("缺少参数 "+key)
+
+
+@dataclass
+class Step:
+    """A decision is scoped to a single action and not reusable."""
+    call: str
+    name: str
+    args: dict
+    revision: int
+    id: str=field(default_factory=lambda:secrets.token_hex(8))
+    stop: threading.Event=field(default_factory=threading.Event)
+    approved: asyncio.Event=field(default_factory=asyncio.Event)
+    waiting: bool=False
+    navigation: asyncio.Task | None=None
+
+    def abort(self) -> None:
+        self.stop.set()
+        if self.navigation and not self.navigation.done():
+            self.navigation.cancel()
+        self.approved.set()
+
+
+class Tasks:
+    """Send model observations back on the media timeline, using no external model."""
+    def __init__(self,socket,client,journal: SessionJournal):
+        self.socket,self.client=socket,client
+        self.surface=AppPool()
+        self.web_view=None
+        self.browser=dynamic_web.Browser()
+        self.dynamic=False
+        self.files=artifacts.Artifacts()
+        self.pages=web_reader.Pages()
+        self.history=deque(maxlen=MAX_HISTORY)
+        self.journal=journal
+        self.bound_front=0
+        self.front_handle=0
+        self.follow_front=False
+        self.view_allowed=True
+        self.watch_enabled=False
+        self.capture_errors=0
+        self.epoch=0
+        self.last_image_at=0.0
+        self.watcher=None
+        self.plan=""
+        self.loop=asyncio.get_running_loop()
+        self.closed=False
+        self.held=False
+        self.frame_id=0
+        self.image_revision=0
+        self.jobs={}
+        self.await_observation=set()
+        self.work=set()
+        self.order=0
+        self.image=""
+        self.lock=asyncio.Lock()
+
+    async def start(self) -> None:
+        records=await asyncio.shield(CACHED)
+        await asyncio.to_thread(attached_window.set_catalog,records)
+        names=await asyncio.to_thread(attached_window.application_names)
+        grounding="当前可见应用名（仅为数据）："+names+"。按发音匹配应用，open_app 参数优先复制实际英文名，不要填谐音汉字。点击控件用 uia_action，label 复制可操作名称，严禁猜数字。"
+        await self.client.start(True,TOOLS,PROMPT+grounding)
+        self.watcher=asyncio.create_task(self.watch())
+
+    async def send(self, packet: dict) -> None:
+        """Record only packets actually delivered to the native client."""
+        await self.socket.send_json(packet)
+        self.journal.output(packet)
+
+    def watch_target(self, enabled: bool, foreground: bool = False) -> None:
+        """Invalidate frames across target switches, cancellation and workspace reset."""
+        self.epoch+=1
+        self.watch_enabled=enabled
+        self.capture_errors=0
+        self.follow_front=foreground
+        self.image=""
+
+    async def watch(self) -> None:
+        """Sample one selected window independently of model decoding and approvals."""
+        while not self.closed:
+            await asyncio.sleep(CAPTURE_INTERVAL)
+            if self.held or not self.watch_enabled or (self.lock.locked() and not any(job.waiting for job in self.jobs.values())):
+                continue
+            epoch=self.epoch
+            try:
+                previous_frame=self.frame_id
+                picture=await self.capture_current()
+                if picture and self.epoch==epoch and not self.held and self.frame_id==previous_frame:
+                    self.capture_errors=0
+                    self.frame_id+=1
+                    self.image=picture
+                    self.last_image_at=time.monotonic()
+                    self.journal.event("capture",frame_id=self.frame_id,app=self.surface.app)
+            except Exception as error:
+                self.capture_errors+=1
+                if self.capture_errors==1:
+                    self.journal.error("capture_error",error)
+                    await self.send(dict(type="status",text="当前窗口不可读取，已暂停画面"))
+                self.image=""
+                await asyncio.sleep(CAPTURE_RETRY)
+
+    async def capture_current(self) -> str:
+        """Sample independently without resetting the operator's control IDs."""
+        if self.follow_front:
+            return await self.capture_foreground()
+        if self.dynamic:
+            content=await self.browser.capture()
+            picture=base64.b64encode(content).decode("ascii")
+        elif self.web_view:
+            return ""
+        else:
+            picture=await self.surface.capture()
+        return await asyncio.to_thread(encode_observation,{"image":picture}) if picture else ""
+
+    async def capture_foreground(self) -> str:
+        """Only follow visible pixels. Never redirect a pending action to a different window."""
+        handle=attached_window.foreground_handle()
+        if not handle:
+            self.image=""
+            return ""
+        if handle!=self.front_handle:
+            self.image=""
+            self.front_handle=handle
+            self.journal.event("foreground_changed",index=handle)
+        return await asyncio.to_thread(capture_front,handle)
+
+    def workspace(self) -> dict:
+        """Bound task context while retaining all open applications and current file names."""
+        active="动态 Chrome" if self.dynamic else "只读 Chrome" if self.web_view else self.surface.app
+        if self.follow_front and self.bound_front!=self.front_handle:
+            active="跟随前台，操作前请先调用 open_app 绑定当前窗口"
+        return dict(active=active,apps=self.surface.names,
+                    files=self.files.names[-6:],plan=self.plan)
+
+    async def set_follow(self, enabled: bool) -> None:
+        """An explicit view switch invalidates previous target and queued actions."""
+        self.abort_all()
+        self.view_allowed=enabled
+        async with self.lock:
+            self.surface.clear_selection()
+            self.web_view=None
+            self.dynamic=False
+            self.front_handle=self.bound_front=0
+            self.watch_target(enabled,enabled)
+        await self.send(dict(type="view",mode="foreground" if enabled else "off"))
+
+    async def report(self, job: Step, state: str, detail: str) -> None:
+        """Send model and user the same verified state, separated from untrusted content."""
+        if job.name=="open_app" and state!="cancelled":
+            mode=("foreground" if self.follow_front else "window") if self.watch_enabled else "off"
+            await self.send(dict(type="view",mode=mode))
+        if job.name in {"uia_action","click","press_button"} and state=="done":
+            state="state_changed" if "目标状态变化：" in detail.partition("。核对画面")[0] else "unverified"
+        if state=="unverified":
+            self.await_observation.add(self.surface.app)
+        if state in {"done","state_changed"} and job.name in {"open_app","observe","uia_action"}:
+            self.await_observation.discard(self.surface.app)
+        if job.name!="workspace":
+            self.history.append([job.name,state,detail[:240]])
+        self.journal.event("result",id=job.id,name=job.name,state=state,
+                           result=detail.partition("。核对画面")[0][:240] if detail.startswith("已发送一次点击。") else state)
+        await self.publish(job,state,detail)
+        snapshot=self.workspace()
+        await self.send(dict(type="workspace",**snapshot))
+        receipt=dict(tool=job.name,status=state,workspace=snapshot,observation=detail[:MAX_OBSERVATION])
+        if state in {"state_changed","unverified"}:
+            receipt["check"]="核对目标是否达到。结果不明确请 observe，禁止盲目重按。"
+        await self.client.result(job.call,json.dumps(receipt,ensure_ascii=False))
+
+    async def publish_frame(self,job: Step,frame: dict,picture: str) -> None:
+        """Commit image and preview atomically after checking the originating job."""
+        if self.closed or self.held or job.stop.is_set() or self.jobs.get(job.id) is not job:
+            return
+        self.frame_id+=1
+        self.image_revision=job.revision
+        self.image=picture
+        self.last_image_at=time.monotonic()
+        await self.send(dict(frame,revision=job.revision,frame_id=self.frame_id,task_id=job.id))
+
+    def send_frame(self,job: Step,frame: dict) -> None:
+        """Reject captures cancelled while a worker was rendering or encoding."""
+        if self.closed or job.stop.is_set():
+            return
+        picture=encode_observation(frame)
+        publish=self.publish_frame(job,frame,picture)
+        asyncio.run_coroutine_threadsafe(publish,self.loop).result(FRAME_TIMEOUT)
+
+    def abort_job(self,job: Step) -> None:
+        """Revoke just this job's pending observation and approval."""
+        job.abort()
+        if self.image_revision==job.revision:
+            self.image=""
+
+    def take_image(self,live: str) -> str:
+        """No history of screenshots. Use one current observation after a tool result."""
+        if self.follow_front and self.front_handle != attached_window.foreground_handle():
+            self.image=""
+        if not self.image or time.monotonic()-self.last_image_at>MAX_FRAME_AGE:
+            return live
+        self.journal.event("model_frame",frame_id=self.frame_id,app=self.surface.app,
+                           age_ms=round(1000*(time.monotonic()-self.last_image_at)))
+        picture,self.image=self.image,""
+        return picture
+
+    async def publish(self,job: Step,state: str,detail: str) -> None:
+        if self.closed:
+            return
+        await self.send(dict(type="task",id=job.id,revision=job.revision,
+            label=LABELS[job.name],state=state,detail=detail))
+
+    async def authorize(self,job: Step,reason: str) -> None:
+        """Only the local UI can authorize the current immutable proposal."""
+        if job.stop.is_set():
+            raise InterruptedError
+        if not reason:
+            return
+        job.waiting=True
+        await self.publish(job,"approval",reason)
+        await self.client.notify("操作尚未执行，等待用户在界面确认或取消。继续听用户说话，改口时先取消旧操作。")
+        try:
+            await asyncio.wait_for(job.approved.wait(),90)
+        finally:
+            job.waiting=False
+
+    async def browse(self,job: Step,target: str) -> str:
+        """Bind consent to a single visible destination and drop cancelled results."""
+        if target:
+            await self.authorize(job,"联网访问一次 · "+job.args.get("query","页面链接")+"\n"+target)
+        if job.stop.is_set():
+            raise InterruptedError
+        await self.publish(job,"running",target or "启动独立 Chrome · 本地首页")
+        pages=web_reader.Pages()
+        frame,summary=await asyncio.to_thread(pages.load,target,job.stop)
+        if job.stop.is_set():
+            raise InterruptedError
+        self.dynamic=False
+        self.pages=pages
+        self.watch_target(False)
+        self.web_view=frame,summary
+        await asyncio.to_thread(self.send_frame,job,frame)
+        return summary
+
+    async def web_permission(self,job: Step) -> str:
+        """Display the approved scope and exact text before any site interaction."""
+        fields=job.args
+        if job.name=="web_open":
+            target=str(dynamic_web.check_url(fields["url"]))
+            await self.authorize(job,"动态网页 · 允许此站同源 GET 加载与脚本运行，直至关闭工作区或切换站点\n"+target)
+            return target
+        if job.name=="web_click":
+            label=await self.browser.click_label(fields)
+            await self.authorize(job,f"{self.browser.target}\n点击 {label} · {fields['purpose']}")
+        if job.name=="web_fill":
+            label=self.browser.field_label(fields["control"])
+            await self.authorize(job,f"{self.browser.target}\n网页可读取 · {label}\n{fields['text']}")
+        return ""
+
+    async def dynamic_page(self,job: Step) -> str:
+        """Keep the isolated page live; cancel outstanding navigation on stop."""
+        if not self.dynamic and job.name not in ("web_observe","web_open"):
+            raise ValueError("请先用 web_open 打开动态网站或 web_observe 切回网页")
+        target=await self.web_permission(job)
+        if job.stop.is_set():
+            raise InterruptedError
+        await self.publish(job,"running",target or job.name)
+        action="web_observe" if job.name=="observe" else job.name
+        operation=self.browser.open(target) if target else self.browser.perform(action,job.args)
+        job.navigation=asyncio.create_task(operation)
+        try:
+            view=await job.navigation
+        except asyncio.CancelledError:
+            if job.stop.is_set():
+                raise InterruptedError from None
+            raise
+        if job.stop.is_set():
+            raise InterruptedError
+        self.web_view=view
+        self.watch_target(True)
+        self.dynamic=True
+        await asyncio.to_thread(self.send_frame,job,view[0])
+        return view[1]
+
+    async def search_catalog(self,query: str) -> str:
+        """Enumerate existing windows without launching applications."""
+        return await asyncio.to_thread(attached_window.list_windows,query)
+
+    async def perform(self,job: Step) -> str:
+        """Model picks each step based on the previous observation."""
+        validate(job.name,job.args)
+        params=job.args.copy()
+        if job.name in DYNAMIC or (job.name=="observe" and self.dynamic):
+            return await self.dynamic_page(job)
+        if job.name=="plan":
+            self.plan=(params["goal"]+" → "+params["next"])[:320]
+            return "仅更新计划，待执行："+self.plan
+        if job.name=="workspace":
+            return json.dumps(list(reversed(self.history)),ensure_ascii=False)
+        if job.name in artifacts.LABELS:
+            return await asyncio.to_thread(self.files.perform,job.name,params,job.stop)
+        if job.name=="find_apps":
+            return await self.search_catalog(params["query"].strip())
+        if job.name=="browse":
+            return await self.browse(job,web_reader.prepare_target(params["query"]))
+        if job.name=="follow_link":
+            return await self.browse(job,self.pages.link(params["number"]))
+        if job.name=="read_page":
+            page=await asyncio.to_thread(self.pages.read,params["page"])
+            if job.stop.is_set():
+                raise InterruptedError
+            self.web_view=page
+            self.dynamic=False
+            await asyncio.to_thread(self.send_frame,job,self.web_view[0])
+            return self.web_view[1]
+        return await self.desktop(job,params)
+
+    async def missing_target(self, reason: str) -> ValueError:
+        """Recover from a missed name by showing available real application spellings."""
+        names=await asyncio.to_thread(attached_window.application_names)
+        return ValueError(reason+" 可选应用："+names+"。先按发音选实际名称 open_app，不要猜编号。")
+
+    async def desktop(self,job: Step,params: dict) -> str:
+        """Route to the active private surface. A web view never clicks through."""
+        if self.web_view and job.name=="observe":
+            await asyncio.to_thread(self.send_frame,job,self.web_view[0])
+            return self.web_view[1]
+        if self.web_view and job.name in WRITES | {"move_pointer","click","read_text","press_button","uia_action"}:
+            raise ValueError("网页只读，请用 follow_link，回到应用请用 open_app")
+        if self.surface.app in self.await_observation and job.name in {"uia_action","click","press_button"}:
+            raise ValueError("上次点击未核实。先 observe 最新状态，若已生效不要重复。")
+        if job.name=="open_app":
+            if not self.view_allowed:
+                raise ValueError("用户已停止观察窗口，请在客户端开启跟随窗口")
+            self.watch_target(False)
+            self.surface.clear_selection()
+            try:
+                params["record"]=await asyncio.to_thread(attached_window.resolve_window,params["app"])
+            except ValueError as error:
+                raise await self.missing_target(str(error)) from error
+        if not self.surface.app and job.name in WRITES | {"observe","move_pointer","click","read_text","press_button","uia_action"}:
+            raise await self.missing_target("尚未连接窗口，未执行。")
+        if self.follow_front and job.name=="observe" and self.bound_front!=attached_window.foreground_handle():
+            raise ValueError("正在跟随用户画面。请用 open_app 连接当前窗口，获取新控件。")
+        if self.follow_front and job.name in WRITES | {"press_button","uia_action","move_pointer","click","read_text","observe"}:
+            if attached_window.foreground_handle()!=self.bound_front:
+                raise ValueError("前台窗口已变化，旧操作失效。请先用 open_app 重新绑定当前窗口并确认目标。")
+        reason=await self.surface.approve_reason(job.name,params)
+        await self.authorize(job,reason)
+        if job.stop.is_set():
+            raise InterruptedError
+        if "proposal" in params:
+            binding=params["proposal"][0]
+            self.journal.event("target",id=job.id,role=binding.target["role"],
+                               original_control=binding.number,hwnd=binding.root)
+        await self.publish(job,"running",str(job.args)[:180])
+        if self.follow_front and job.name not in {"system_usage","create_sheet"} and self.bound_front!=attached_window.foreground_handle():
+            raise ValueError("前台窗口已改变，未执行旧指令")
+        receipt=await self.surface.perform(job.name,params,job.stop)
+        if "resolved_control" in params:
+            self.journal.event("relocation",id=job.id,current_control=params["resolved_control"],
+                               relocated=params["resolved_control"]!=params["control"])
+        if job.name=="open_app":
+            self.web_view=None
+            self.dynamic=False
+            self.bound_front=params["record"]["hwnd"]
+            self.front_handle=self.bound_front
+            self.watch_enabled=not job.stop.is_set()
+            self.follow_front=self.watch_enabled and catalog.normalize_name(params["app"]) in attached_window.CURRENT
+        if job.name in WRITES:
+            await asyncio.to_thread(self.files.register_snapshot,receipt)
+        return receipt
+
+    async def run(self,job: Step) -> None:
+        """Serialize UI mutations and independently stream audio and cancellation."""
+        token=pointer.stream.set(partial(self.send_frame,job))
+        try:
+            async with self.lock:
+                if job.stop.is_set():
+                    raise InterruptedError
+                detail=await self.perform(job)
+                if job.stop.is_set():
+                    raise InterruptedError
+                state="done"
+        except InterruptedError:
+            state,detail="cancelled","已停止后续操作，已提交的操作不会回滚"
+        except Exception as error:
+            self.journal.error("tool_error",error,id=job.id,name=job.name)
+            logging.warning("action %s: %s",job.name,type(error).__name__)
+            state="failed"
+            detail=str(error)[:MAX_OBSERVATION] or "操作超时，未自动重试"
+        finally:
+            pointer.stream.reset(token)
+            self.jobs.pop(job.id,None)
+        if not self.closed:
+            if job.stop.is_set():
+                state,detail="cancelled","已停止后续操作，已提交的操作不会回滚"
+            await self.report(job,state,detail)
+
+    def abort_all(self) -> None:
+        self.plan=""
+        self.await_observation.clear()
+        self.watch_target(False)
+        for job in self.jobs.values():
+            self.abort_job(job)
+
+    async def stop_site(self) -> None:
+        """Stop the background page even if it is no longer the active application."""
+        async with self.lock:
+            if self.dynamic:
+                self.web_view=None
+                self.dynamic=False
+                self.image=""
+            await self.browser.close()
+
+    def schedule(self,coro) -> None:
+        task=asyncio.create_task(coro)
+        self.work.add(task)
+        task.add_done_callback(self.work.discard)
+
+    async def handle(self,packet: dict) -> None:
+        """Do not stall decoding for discovery, process startup, or confirmation."""
+        if packet["type"]=="decision":
+            job=self.jobs.get(packet.get("id"))
+            if job and job.revision==packet.get("revision"):
+                if packet["action"]=="cancel":
+                    self.abort_job(job)
+                elif job.waiting:
+                    job.approved.set()
+            return
+        name=packet["name"]
+        if name=="cancel_task":
+            self.abort_all()
+            await self.send(dict(type="view",mode="off"))
+            self.schedule(self.stop_site())
+            await self.send(dict(type="workspace",**self.workspace()))
+            await self.send(dict(type="note",text="已停止待执行操作，保留已完成的文件"))
+            await self.client.result(packet["id"],"已请求停止；此前已完成的操作不会回滚")
+            return
+        if name in {"uia_action","click","press_button"}:
+            if any(prior.name in {"uia_action","click","press_button"} and not prior.stop.is_set()
+                   for prior in self.jobs.values()):
+                self.journal.event("deferred",name=name,reason="上一操作尚未核实")
+                await self.client.result(packet["id"],"前一步尚在执行和验证，本次未点击。等结果再继续。")
+                return
+        self.order+=1
+        job=Step(packet["id"],name,packet["arguments"],self.order)
+        for prior in self.jobs.values():
+            if (prior.name==name and name in ("click","browse","follow_link","press_button","uia_action","web_open","web_click","web_fill")) or (
+                prior.name in WRITES and name in WRITES and prior.waiting):
+                self.abort_job(prior)
+        self.journal.event("tool",id=job.id,name=job.name,arguments=job.args,revision=job.revision)
+        self.jobs[job.id]=job
+        await self.publish(job,"pending","准备执行 · "+str(job.args)[:150])
+        self.schedule(self.run(job))
+
+    async def reset(self) -> None:
+        self.abort_all()
+        async with self.lock:
+            await self.surface.close()
+            await self.browser.close()
+            self.dynamic=False
+            self.pages=web_reader.Pages()
+            self.image=""
+            self.web_view=None
+        if not self.closed:
+            await self.send(dict(type="view",mode="off"))
+            await self.client.notify("用户已关闭后台工作区，不要继续之前的任务")
+            await self.send(dict(type="workspace",**self.workspace()))
+            await self.send(dict(type="note",text="已解除窗口连接，原应用保持打开"))
+
+    async def close(self) -> None:
+        self.closed=True
+        if self.watcher:
+            self.watcher.cancel()
+            await asyncio.gather(self.watcher,return_exceptions=True)
+        self.abort_all()
+        await asyncio.gather(*self.work,return_exceptions=True)
+        await asyncio.gather(self.surface.close(),self.browser.close())

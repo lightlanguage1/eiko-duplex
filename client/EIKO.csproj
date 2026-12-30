@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>EIKO.ico</ApplicationIcon>
+    <AssemblyName>EIKO.Native</AssemblyName>
+    <PublishDir>$(MSBuildProjectDirectory)\bin\desktop\</PublishDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Orb.png" LogicalName="Orb.png" />
+    <EmbeddedResource Include="EIKO.ico" LogicalName="EIKO.ico" />
+  </ItemGroup>
+</Project>
