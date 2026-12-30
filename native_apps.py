@@ -1,5 +1,7 @@
 """Owned-window input primitives. No desktop-wide keyboard, pointer or clipboard. O(controls + pixels)."""
 import ctypes as api
+from contextvars import ContextVar
+from dataclasses import dataclass
 import time
 import uuid
 from ctypes import wintypes as win
@@ -21,9 +23,27 @@ WM_MOVE_POINTER,WM_DOWN,WM_UP=512,513,514
 PASSWORD,READONLY=32,2048
 
 
+WM_CHAR=0x102
+
+
+@dataclass
+class InputDispatch:
+    """One request, shared with its worker through copy_context. No input text."""
+    clicked: bool = False
+    typed: bool = False
+
+
+active_dispatch: ContextVar[InputDispatch | None] = ContextVar("active_dispatch",default=None)
+
+
 def message(handle: int, code: int, number: int=0, pointer_value: int=0) -> int:
     """Send only to a private window, with a bounded wait."""
     result=api.c_size_t()
+    dispatch=active_dispatch.get()
+    if dispatch is not None:
+        # Timeout can occur after delivery. Mark just before the OS boundary.
+        dispatch.clicked |= code==WM_DOWN
+        dispatch.typed |= code==WM_CHAR
     if not user.SendMessageTimeoutW(handle,code,number,pointer_value,2,1500,api.byref(result)):
         raise ValueError("应用未响应，未重试")
     return result.value

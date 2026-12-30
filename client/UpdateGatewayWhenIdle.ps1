@@ -62,12 +62,15 @@ if ($EngineId) {
 if (!(Test-EikoOwner)) {throw "Gateway owner or directory changed"}
 if ($CheckOnly) {Write-Output "Idle: $(Test-EikoIdle)"; exit 0}
 Write-Output "Waiting for current call to end"
-do {
+while ($true) {
     Start-Sleep -Seconds 2
     if (!(Get-Process -Id $GatewayId -ErrorAction SilentlyContinue)) {exit 0}
-} until (Test-EikoIdle)
-if ($EngineId -and (Get-EngineIdentity) -ne $identity) {throw 'Engine replaced'}
-if (!(Test-EikoOwner) -or !(Test-EikoIdle)) {throw "Conditions changed. No switch"}
+    if (!(Test-EikoIdle)) {continue}
+    if ($EngineId -and (Get-EngineIdentity) -ne $identity) {throw 'Engine replaced'}
+    if (!(Test-EikoOwner)) {throw "Gateway owner changed. No switch"}
+    if (Test-EikoIdle) {break}
+    Write-Output "New activity during preflight. Waiting again."
+}
 Stop-Process -Id $GatewayId
 Start-Sleep -Seconds 1
 if (Get-Process -Id $GatewayId -ErrorAction SilentlyContinue) {throw "Old worker still present"}

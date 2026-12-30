@@ -11,7 +11,7 @@ from threading import Event
 import cv2
 import numpy as np
 import pointer
-from attached_window import AttachedWindow, ensure_visible_content, foreground_handle
+from attached_window import AttachedWindow, ensure_visible_content, USER
 from native_apps import check_cancel, classify, hit_test, message, send_pointer, win
 
 SCALE = 1000
@@ -130,12 +130,19 @@ def verify_stable_field(space: AttachedWindow, pixels: np.ndarray, region: Regio
         raise ValueError("输入区在变化，未写入，请等用户结束编辑")
 
 
+def foreground_handle() -> int:
+    """Compare foreground identity only. Never inspect or authorize that window."""
+    return USER.GetForegroundWindow() or 0
+
+
 @contextmanager
 def local_focus(space: AttachedWindow, handle: int) -> Iterator[int]:
     """Notify a background Qt window locally. Do not activate or attach input queues."""
     foreground = foreground_handle()
-    if not space.owns(handle) or not foreground:
-        raise ValueError("无法核实输入窗口")
+    if not space.owns(handle):
+        raise ValueError("输入窗口归属已变化，未写入，请重新绑定窗口")
+    if not foreground:
+        raise ValueError("系统前台正在切换，未写入，请重新观察后再试")
     notify = (not space.owns(foreground) and classify(handle).startswith("qt")
               and handle == space.window())
     try:

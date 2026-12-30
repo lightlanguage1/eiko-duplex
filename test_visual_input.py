@@ -2,7 +2,10 @@
 import unittest
 from collections import deque
 from threading import Event
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
+from types import SimpleNamespace
+import native_apps
+from actions import Step
 
 from actions import Tasks
 import visual_input as vision
@@ -40,6 +43,8 @@ class VisualTests(unittest.TestCase):
         session=Tasks.__new__(Tasks)
         session.visual_attempts=deque(maxlen=8)
         session.check_previous_attempt(dict(x=500,y=495),"frame")
+        self.assertFalse(session.visual_attempts)
+        session.visual_attempts.append((500,495,"frame",b"",True))
         with self.assertRaises(ValueError):
             session.check_previous_attempt(dict(x=503,y=493),"frame")
         session.check_previous_attempt(dict(x=622,y=842),"frame")
@@ -81,3 +86,59 @@ class VisualTests(unittest.TestCase):
         self.assertTrue(vision.select_region(pixels,dict(x=500,y=180)))
         with self.assertRaises(ValueError):
             vision.select_region(pixels,dict(x=500,y=495))
+
+
+class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    """Run the worker context, native dispatch boundary and history together."""
+
+    def setUp(self) -> None:
+        self.session=Tasks.__new__(Tasks)
+        self.session.visual_attempts=deque(maxlen=8)
+        self.session.surface=SimpleNamespace(perform=AsyncMock())
+        self.session.journal=Mock()
+        self.session.epoch=1
+        self.session.verify_visual_target=AsyncMock(return_value="frame")
+        self.params=dict(x=615,y=826,text="测试")
+        self.job=Step("test","visual_draft",self.params,1)
+
+    async def test_preflight_retry(self) -> None:
+        self.session.surface.perform.side_effect=ValueError("未写入")
+        with self.assertRaises(ValueError):
+            await self.session.dispatch_visual(self.job,self.params)
+        self.session.check_previous_attempt(self.params,"frame")
+        self.assertFalse(self.session.visual_attempts)
+        self.assertEqual(self.session.journal.event.call_args.kwargs["phase"],"not_dispatched")
+
+    @patch("native_apps.user.SendMessageTimeoutW",return_value=0)
+    async def test_timed_out_character(self, send: Mock) -> None:
+        import asyncio
+        async def deliver(name: str, params: dict, stop: Event) -> None:
+            await asyncio.to_thread(native_apps.message,77,vision.WM_CHAR,65)
+        self.session.surface.perform.side_effect=deliver
+        with self.assertRaises(ValueError):
+            await self.session.dispatch_visual(self.job,self.params)
+        with self.assertRaisesRegex(ValueError,"可能已写入"):
+            self.session.check_previous_attempt(self.params,"frame")
+        self.assertIsNone(native_apps.active_dispatch.get())
+
+    @patch("native_apps.user.SendMessageTimeoutW",return_value=1)
+    async def test_focus_click_only(self, send: Mock) -> None:
+        async def deliver(name: str, params: dict, stop: Event) -> None:
+            native_apps.message(77,native_apps.WM_DOWN)
+            raise ValueError("输入前核验失败")
+        self.session.surface.perform.side_effect=deliver
+        with self.assertRaises(ValueError):
+            await self.session.dispatch_visual(self.job,self.params)
+        self.assertFalse(self.session.visual_attempts)
+
+    @patch("visual_input.USER.GetForegroundWindow",return_value=99)
+    @patch("attached_window.window_record",return_value=None)
+    def test_unreadable_foreground(self, record: Mock, foreground: Mock) -> None:
+        import attached_window
+        self.assertEqual(attached_window.foreground_handle(),0)
+        self.assertEqual(vision.foreground_handle(),99)
+        space=Mock()
+        space.owns.return_value=False
+        with self.assertRaisesRegex(ValueError,"归属"):
+            with vision.local_focus(space,77):
+                self.fail("foreign target admitted")

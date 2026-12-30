@@ -1,6 +1,7 @@
 """Non-blocking MiniCPM tool dispatcher. O(apps) inventory and one private executor per call."""
 import asyncio
-from context_policy import SessionReuse
+from context_policy import SessionReuse, signature
+from native_apps import InputDispatch, active_dispatch
 import base64
 from collections import deque
 import artifacts
@@ -548,19 +549,48 @@ class Tasks:
             return receipt
         return attached_window.foreground_receipt(params["record"])+receipt.replace("未切前台，","").replace("未切换前台。","")
 
+    @staticmethod
+    def action_key(params: dict) -> bytes:
+        """Do not conflate a pointer action with typing a different draft."""
+        return signature(params["text"]) if "text" in params else b""
+
     def check_previous_attempt(self, params: dict, picture: str) -> None:
-        """Refuse repeat dispatches to unchanged targets, including after observe."""
-        for column,row,previous in self.visual_attempts:
+        """Check without consuming the attempt. Preflight failures stay retryable."""
+        key=self.action_key(params)
+        for column,row,previous,prior_key,uncertain in self.visual_attempts:
+            if key!=prior_key:
+                continue
+            if key and uncertain:
+                raise ValueError("上次文字可能已写入，先核对草稿，禁止盲目重打")
             if max(abs(column-params["x"]),abs(row-params["y"]))>TARGET_RADIUS:
                 continue
             try:
                 check_target_pixels(previous,picture,params)
             except ValueError:
                 continue
-            raise ValueError(f"已试过({column},{row})，目标未变，未重复操作。看新图找不同目标或说明无法定位。")
-        self.visual_attempts.append((params["x"],params["y"],picture))
+            raise ValueError(f"已派发({column},{row})，目标未变。请核对结果或重新定位。")
 
-    async def verify_visual_target(self, params: dict) -> None:
+    async def dispatch_visual(self, job: Step, params: dict) -> str:
+        """Track actual delivery separately from selection, focus, and verification."""
+        epoch=self.epoch
+        picture=await self.verify_visual_target(params)
+        dispatch=InputDispatch()
+        token=active_dispatch.set(dispatch)
+        verified=False
+        try:
+            receipt=await self.surface.perform(job.name,params,job.stop)
+            verified=job.name=="visual_draft"
+            return receipt
+        finally:
+            active_dispatch.reset(token)
+            sent=dispatch.typed if job.name=="visual_draft" else dispatch.clicked
+            if sent and self.epoch==epoch:
+                self.visual_attempts.append((params["x"],params["y"],picture,self.action_key(params),not verified))
+            phase="verified" if verified else "unverified" if sent else "not_dispatched"
+            self.journal.event("input_dispatch",id=job.id,name=job.name,phase=phase,
+                               action="character" if dispatch.typed else "click" if dispatch.clicked else "none")
+
+    async def verify_visual_target(self, params: dict) -> str:
         """Verify the same application and pixels without using the system pointer."""
         reference=self.last_view
         if not reference or reference[:3]!=(self.surface.app,self.epoch,self.front_handle):
@@ -570,6 +600,7 @@ class Tasks:
         self.check_previous_attempt(params,current)
         if reference[:3]!=(self.surface.app,self.epoch,self.front_handle):
             raise ValueError("目标窗口已改变，未点击")
+        return current
 
     async def desktop(self,job: Step,params: dict) -> str:
         """Route to the active private surface. A web view never clicks through."""
@@ -600,7 +631,7 @@ class Tasks:
         if self.follow_front and job.name not in {"system_usage","create_sheet"} and self.bound_front!=attached_window.foreground_handle():
             raise ValueError("前台窗口已改变，未执行旧指令")
         if job.name in {"click","visual_draft"} and "proposal" not in params:
-            await self.verify_visual_target(params)
+            return await self.dispatch_visual(job,params)
         receipt=await self.surface.perform(job.name,params,job.stop)
         if "resolved_control" in params:
             self.journal.event("relocation",id=job.id,current_control=params["resolved_control"],
