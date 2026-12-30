@@ -81,3 +81,5 @@
 !/visual_input.py
 !/read_pixels.ps1
 !/test_visual_input.py
+!/background_search.py
+!/test_background_search.py

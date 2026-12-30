@@ -166,7 +166,7 @@ class Surface:
             for row in fresh:
                 if row[:2] == rows[number - 1][:2]:
                     return row
-        raise ValueError("原编辑框不存在或不唯一，请重新观察")
+        raise ValueError("原编辑框不存在或不唯一，未输入。先 observe，自绘编辑区请看图定位并用 visual_draft。")
 
     def bind_native(self, view: tuple, args: dict) -> tuple:
         """Pin the exact native target under a normalized pointer."""

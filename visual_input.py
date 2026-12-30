@@ -1,6 +1,8 @@
 """Window-scoped visual targeting and draft verification. O(pixels + text length)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from collections.abc import Iterator
 import base64
 import subprocess
 from pathlib import Path
@@ -9,7 +11,7 @@ from threading import Event
 import cv2
 import numpy as np
 import pointer
-from attached_window import AttachedWindow, ensure_visible_content
+from attached_window import AttachedWindow, ensure_visible_content, foreground_handle
 from native_apps import check_cancel, classify, hit_test, message, send_pointer, win
 
 SCALE = 1000
@@ -20,6 +22,9 @@ MAX_DRAFT = 256
 SETTLE_SECONDS = .22
 OCR_TIMEOUT = 6
 WM_CHAR = 0x102
+WM_SETFOCUS = 7
+WM_KILLFOCUS = 8
+FOCUS_DELAY = .15
 Region = tuple[int,int,int,int]
 READER = Path(__file__).with_name("read_pixels.ps1")
 
@@ -125,27 +130,59 @@ def verify_stable_field(space: AttachedWindow, pixels: np.ndarray, region: Regio
         raise ValueError("输入区在变化，未写入，请等用户结束编辑")
 
 
-def enter_draft(space: AttachedWindow, params: dict, point: win.POINT, stop: Event) -> str:
-    """Type once, never submit, verify pixels independently from tool arguments."""
-    text = params["text"]
-    validate_draft(text)
-    pixels = capture_window(space)
-    region = select_region(pixels,params)
-    handle,_ = hit_test(space,point)
-    if handle!=params["native"][1] or space.rect(space.window())!=params["bounds"]:
-        raise ValueError("目标已变，未输入")
-    check_cancel(stop)
-    send_pointer(space,point,True,stop)
-    if stop.wait(SETTLE_SECONDS):
-        raise InterruptedError
-    pending = capture_window(space)
-    before = read_region(pending,region)
-    verify_stable_field(space,pending,region)
-    if hit_test(space,point)[0]!=handle or space.rect(space.window())!=params["bounds"]:
-        raise ValueError("点击后目标已变，未输入")
-    write_characters(space,handle,text,stop)
-    stop.wait(SETTLE_SECONDS)
-    after = read_region(capture_window(space),region)
-    if not verify_draft(before,after,text):
+@contextmanager
+def local_focus(space: AttachedWindow, handle: int) -> Iterator[int]:
+    """Notify a background Qt window locally. Do not activate or attach input queues."""
+    foreground = foreground_handle()
+    if not space.owns(handle) or not foreground:
+        raise ValueError("无法核实输入窗口")
+    notify = (not space.owns(foreground) and classify(handle).startswith("qt")
+              and handle == space.window())
+    try:
+        if notify:
+            message(handle, WM_SETFOCUS)
+        yield foreground
+    finally:
+        if notify and space.owns(handle) and not space.owns(foreground_handle()):
+            message(handle, WM_KILLFOCUS)
+
+
+def verify_target(space: AttachedWindow, params: dict, point: win.POINT, foreground: int) -> None:
+    """Abort on a geometry, foreground, or child-window change."""
+    if foreground_handle()!=foreground or space.rect(space.window())!=params["bounds"]:
+        raise ValueError("前台或目标区域已变化，停止操作")
+    if hit_test(space,point)[0]!=params["native"][1]:
+        raise ValueError("输入位置已变化，停止操作")
+
+
+def apply_draft(space: AttachedWindow, params: dict, point: win.POINT, stop: Event) -> str:
+    """Require stable input pixels immediately before sending window messages."""
+    handle = params["native"][1]
+    region = params["region"]
+    with local_focus(space,handle) as foreground:
+        if stop.wait(FOCUS_DELAY):
+            raise InterruptedError
+        verify_target(space,params,point,foreground)
+        send_pointer(space,point,True,stop)
+        if stop.wait(SETTLE_SECONDS):
+            raise InterruptedError
+        pending = capture_window(space)
+        before = read_region(pending,region)
+        verify_stable_field(space,pending,region)
+        verify_target(space,params,point,foreground)
+        write_characters(space,handle,params["text"],stop)
+        stop.wait(SETTLE_SECONDS)
+        observed = capture_window(space)
+    after = read_region(observed,region)
+    if not verify_draft(before,after,params["text"]):
         raise ValueError("草稿未核实，禁止重复输入或发送。先 observe 检查目标区域。")
     return "仅草稿，未发送。目标区域实际识别："+after[:MAX_DRAFT]
+
+
+def enter_draft(space: AttachedWindow, params: dict, point: win.POINT, stop: Event) -> str:
+    """Validate the requested region before any focus notification."""
+    validate_draft(params["text"])
+    region = select_region(capture_window(space),params)
+    verify_target(space,params,point,foreground_handle())
+    check_cancel(stop)
+    return apply_draft(space,dict(params,region=region),point,stop)

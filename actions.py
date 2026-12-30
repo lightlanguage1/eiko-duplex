@@ -26,6 +26,7 @@ from PIL import Image
 
 import catalog
 import web_reader
+from background_search import SearchSession
 import dynamic_web
 import pointer
 from operations import usage
@@ -36,6 +37,7 @@ ORIGIN="127.0.0.1:8797"
 FIELDS={tool["function"]["name"]:tool["function"]["parameters"]["properties"] for tool in TOOLS}
 LABELS=dict(visual_draft="看图输入草稿并回读",read_text="回读原文",append_text="追加并回读",replace_text="局部修改并回读",browse="后台浏览网页",find_apps="搜索应用",open_app="切到前台",inspect_window="后台查看",observe="观察窗口",edit_text="输入并回读",
             click="点击控件",move_pointer="移动独立光标",system_usage="检查资源",create_sheet="新建表格")
+LABELS.update(web_search="后台搜索",search_read="阅读搜索来源")
 LABELS.update(artifacts.LABELS,plan="任务计划",workspace="查看工作区",press_button="定位按钮",
               read_page="浏览页面",follow_link="打开链接")
 LABELS.update(dynamic_web.LABELS,web_open="打开动态网站",uia_action="操作应用控件")
@@ -158,6 +160,8 @@ class Tasks:
         self.dynamic=False
         self.files=artifacts.Artifacts()
         self.pages=web_reader.Pages()
+        self.search_session=SearchSession()
+        self.search_lock=asyncio.Lock()
         self.history=deque(maxlen=MAX_HISTORY)
         self.journal=journal
         self.bound_front=0
@@ -304,7 +308,7 @@ class Tasks:
         if state in {"state_changed","unverified"}:
             receipt["check"]="仅报告实际回执，不要把已请求说成已完成，勿盲目重试。"
         if job.name=="visual_draft":
-            receipt["check"]="只按实际回读报告，未发送。不重复输入，不点击发送。"
+            receipt["check"]="对照下一帧实际输入区再回读；无法核实就直说。仅草稿，未发送。不重复输入，不点击发送。"
         if job.name=="click" and state=="unverified":
             receipt["check"]="已派发一次。先 observe 看新画面核对目标是否打开，不得重复点。"
         if job.name=="uia_action" and state=="failed" and detail.startswith("未点击，控件名称"):
@@ -460,8 +464,15 @@ class Tasks:
             return await asyncio.to_thread(self.files.perform,job.name,params,job.stop)
         if job.name=="find_apps":
             return await self.search_catalog(params["query"].strip())
-        if job.name=="browse":
-            return await self.browse(job,web_reader.prepare_target(params["query"]))
+        if job.name=="search_read":
+            await self.publish(job,"running",f"读取来源 {params['number']}")
+            return await self.search_session.read(params["number"],job.stop)
+        if job.name in {"web_search","browse"}:
+            query=params["query"].strip()
+            if job.name=="browse" and "://" in query:
+                return await self.browse(job,web_reader.prepare_target(query))
+            await self.publish(job,"running",query)
+            return await self.search_session.search(query,job.stop)
         if job.name=="follow_link":
             return await self.browse(job,self.pages.link(params["number"]))
         if job.name=="read_page":
@@ -615,8 +626,9 @@ class Tasks:
     async def run(self,job: Step) -> None:
         """Serialize UI mutations and independently stream audio and cancellation."""
         token=pointer.stream.set(partial(self.send_frame,job))
+        lookup=job.name in {"web_search","search_read"} or (job.name=="browse" and "://" not in str(job.args.get("query","")))
         try:
-            async with self.lock:
+            async with (self.search_lock if lookup else self.lock):
                 if job.stop.is_set():
                     raise InterruptedError
                 try:
@@ -688,7 +700,7 @@ class Tasks:
         self.order+=1
         job=Step(packet["id"],name,packet["arguments"],self.order)
         for prior in self.jobs.values():
-            if prior.name==name and name in {"browse","follow_link","web_open","web_click","web_fill"}:
+            if prior.name==name and name in {"web_search","search_read","browse","follow_link","web_open","web_click","web_fill"}:
                 self.abort_job(prior)
         self.journal.event("tool",id=job.id,name=job.name,arguments=job.args,revision=job.revision)
         self.jobs[job.id]=job

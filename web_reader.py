@@ -57,9 +57,9 @@ class PublicResolver(ThreadedResolver):
                 raise ValueError("不能访问非公网地址")
         return answers
 
-async def fetch_document(target: str, stop: Event) -> bytes:
+async def fetch_document(target: str, stop: Event, resolver: PublicResolver | None=None) -> bytes:
     """Do not follow redirects, send cookies, or issue subrequests."""
-    connector=TCPConnector(resolver=PublicResolver(),family=socket.AF_INET)
+    connector=TCPConnector(resolver=resolver or PublicResolver(),family=socket.AF_INET)
     async with ClientSession(connector=connector,timeout=ClientTimeout(total=TIMEOUT)) as client:
         async with client.get(URL(target,encoded=True),allow_redirects=False) as response:
             if 300<=response.status<400:
