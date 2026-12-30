@@ -25,6 +25,10 @@ WM_CHAR = 0x102
 WM_SETFOCUS = 7
 WM_KILLFOCUS = 8
 FOCUS_DELAY = .15
+TEXT_PATCH_WIDTH = 100
+TEXT_PATCH_HEIGHT = 40
+PIXEL_DELTA = 35
+PATCH_MARGIN = 10
 Region = tuple[int,int,int,int]
 READER = Path(__file__).with_name("read_pixels.ps1")
 
@@ -162,6 +166,41 @@ def verify_target(space: AttachedWindow, params: dict, point: win.POINT, foregro
         raise ValueError("输入位置已变化，停止操作")
 
 
+def changed_patch(previous: np.ndarray, current: np.ndarray, region: Region) -> Region | None:
+    """Bound the first changed text line inside the field. O(region pixels)."""
+    if current.shape!=previous.shape:
+        return None
+    left,top,width,height=region
+    section=np.s_[top:top+height,left:left+width]
+    changed=cv2.absdiff(previous[section],current[section]).max(axis=2)>PIXEL_DELTA
+    rows=np.flatnonzero(changed.sum(axis=1)>3)
+    if not rows.size:
+        return None
+    patch_height=min(height,TEXT_PATCH_HEIGHT)
+    start=min(max(0,int(rows[0])-PATCH_MARGIN),height-patch_height)
+    columns=np.flatnonzero(changed[start:start+patch_height].any(axis=0))
+    if columns.size<=3:
+        return None
+    span=min(width,max(TEXT_PATCH_WIDTH,int(columns[-1]-columns[0])+2*PATCH_MARGIN))
+    offset=min(max(0,int(columns[0])-PATCH_MARGIN),width-span)
+    return left+offset,top+start,span,patch_height
+
+
+def confirm_draft(frames: tuple[np.ndarray,np.ndarray], region: Region, before: str, text: str) -> str:
+    """Recheck a small changed area when toolbar text or the caret confuses full OCR."""
+    previous,current=frames
+    patch=changed_patch(previous,current,region)
+    if patch is None:
+        raise ValueError("未检测到文字区域变化，草稿未核实，禁止重复输入")
+    after=read_region(current,region)
+    if not verify_draft(before,after,text):
+        before=read_region(previous,patch)
+        after=read_region(current,patch)
+    if not verify_draft(before,after,text):
+        raise ValueError("草稿未核实，禁止重复输入或发送。先 observe 检查目标区域。")
+    return "仅草稿，未发送。目标区域实际识别："+after[:MAX_DRAFT]
+
+
 def apply_draft(space: AttachedWindow, params: dict, point: win.POINT, stop: Event) -> str:
     """Require stable input pixels immediately before sending window messages."""
     handle = params["native"][1]
@@ -180,10 +219,7 @@ def apply_draft(space: AttachedWindow, params: dict, point: win.POINT, stop: Eve
         write_characters(space,handle,params["text"],stop)
         stop.wait(SETTLE_SECONDS)
         observed = capture_window(space)
-    after = read_region(observed,region)
-    if not verify_draft(before,after,params["text"]):
-        raise ValueError("草稿未核实，禁止重复输入或发送。先 observe 检查目标区域。")
-    return "仅草稿，未发送。目标区域实际识别："+after[:MAX_DRAFT]
+    return confirm_draft((pending,observed),region,before,params["text"])
 
 
 def enter_draft(space: AttachedWindow, params: dict, point: win.POINT, stop: Event) -> str:

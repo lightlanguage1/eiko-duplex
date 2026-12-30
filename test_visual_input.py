@@ -79,6 +79,26 @@ class VisualTests(unittest.TestCase):
             pass
         dispatch.assert_called_once_with(77,7)
 
+    @patch("visual_input.read_region",side_effect=["工具栏","","晚 安"])
+    def test_two_character_patch(self, reader: Mock) -> None:
+        """A short draft may only be readable in the changed portion of a field."""
+        before=vision.np.zeros((120,620,3),dtype=vision.np.uint8)
+        after=before.copy()
+        after[12:28,15:44]=255
+        box=(0,0,620,120)
+        reply=vision.confirm_draft((before,after),box,"","晚安")
+        self.assertIn("晚 安",reply)
+        self.assertEqual(reader.call_count,3)
+        self.assertEqual(reader.call_args_list[1].args[1],reader.call_args_list[2].args[1])
+
+    def test_caret_is_not_writing(self) -> None:
+        """A caret alone must not allow a successful receipt."""
+        before=vision.np.zeros((90,220,3),dtype=vision.np.uint8)
+        after=before.copy()
+        after[13:32,10:12]=255
+        with self.assertRaisesRegex(ValueError,"未核实"):
+            vision.confirm_draft((before,after),(0,0,220,90),"","晚安")
+
     def test_find_box(self) -> None:
         """Coordinates are derived from bounds, not an application's layout."""
         pixels=vision.np.zeros((400,600,3),dtype=vision.np.uint8)
