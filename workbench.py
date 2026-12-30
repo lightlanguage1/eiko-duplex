@@ -5,6 +5,7 @@ from threading import Event
 
 import catalog
 import private_uia
+import visual_input
 from uia_binding import ControlBinding, bind_control, readback
 from navigation_policy import is_navigation, navigation_at
 from control_map import target_button,map_buttons
@@ -106,7 +107,8 @@ class Surface:
             return self.app + " · 只读 · " + private_uia.describe_tree(self.tree).replace("可操作名称（uia_action 的 label 照抄原文）", "只读控件")
         buttons=map_buttons(self.observed)["controls"]
         if not buttons and not private_uia.actionable(self.tree):
-            return self.app+" · 没有可按名称点击的控件。用最新窗口图定位清晰目标，调用 click，点击后 observe 核对。"+describe(rows,rect)
+            hints=visual_input.describe_regions(visual_input.capture_window(self.space))
+            return self.app+" · 无命名控件。自绘输入框直接 visual_draft，其他目标 click 后 observe。"+hints+describe(rows,rect)
         labels="、".join(button["name"] for button in buttons)
         caption=" · 可按名称操作："+labels[:360] if labels else ""
         native = " · Win32 编号和中心点：" + describe(rows,rect) + caption
@@ -286,6 +288,14 @@ class Surface:
             return self.prepare_edit(name, args)
         if name == "press_button":
             return self.prepare_native(args)
+        if name == "visual_draft":
+            visual_input.validate_draft(args["text"])
+            view = self.current()
+            if view[1]!=self.observed[1]:
+                raise ValueError("窗口变化，先重新观察")
+            args["native"]=self.bind_native(view,args)
+            args["bounds"]=view[1]
+            return ""
         if name == "click":
             return self.prepare_point(args)
         return ""
@@ -327,6 +337,12 @@ class Surface:
             return self.open(args["record"],stop)
         if name=="uia_action" or (name=="click" and "proposal" in args):
             return self.execute_uia(args, stop)
+        if name=="visual_draft":
+            point=coordinates(args["bounds"],args)
+            try:
+                return visual_input.enter_draft(self.space,args,point,stop)
+            finally:
+                show_at(self.space,self.app,"observe")
         if name=="read_text":
             original=read_text(self.editor(args["control"])[0])
             return f"共 {len(original)} 字符 · 编辑框开头内容："+original[:PREVIEW_CHARS]

@@ -78,3 +78,6 @@
 !/client/UpdateGatewayWhenIdle.ps1
 !/context_policy.py
 !/test_context_policy.py
+!/visual_input.py
+!/read_pixels.ps1
+!/test_visual_input.py

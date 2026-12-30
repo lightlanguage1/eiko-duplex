@@ -6,3 +6,5 @@ playwright==1.52.0
 openpyxl==3.1.5
 python-docx==1.2.0
 yarl==1.20.0
+numpy==2.2.6
+opencv-python-headless==4.11.0.86
