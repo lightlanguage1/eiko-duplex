@@ -76,3 +76,5 @@
 !/device_tools.py
 !/test_device_tools.py
 !/client/UpdateGatewayWhenIdle.ps1
+!/context_policy.py
+!/test_context_policy.py

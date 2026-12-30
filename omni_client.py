@@ -5,6 +5,7 @@ may finish decoding before the server sends any of its speech samples.
 """
 
 import asyncio
+import context_policy
 import base64
 import io
 import logging
@@ -102,7 +103,10 @@ def _build_session(video: bool, tools: list[Message] | None, instructions: str) 
                         "input_mode": "omni" if video else "audio"}
     if tools:
         segments = [{"kind": "text", "text": instructions}] if instructions else []
-        payload.update(fc_duplex=True, generate_audio=True,
+        capacity = context_policy.engine_capacity()
+        window = context_policy.fc_window(capacity)
+        logging.info("FC context=%d config=%s", capacity, window)
+        payload.update(config=window, fc_duplex=True, generate_audio=True,
                        non_spoken_budget_while_listening=45,non_spoken_budget_while_speaking=25,
                        system={"segments": segments, "tools": tools})
     elif instructions:

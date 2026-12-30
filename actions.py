@@ -1,5 +1,6 @@
 """Non-blocking MiniCPM tool dispatcher. O(apps) inventory and one private executor per call."""
 import asyncio
+from context_policy import SessionReuse
 import base64
 from collections import deque
 import artifacts
@@ -153,6 +154,8 @@ class Tasks:
         self.loop=asyncio.get_running_loop()
         self.closed=False
         self.held=False
+        self.reuse=SessionReuse()
+        self.force_frame=False
         self.frame_id=0
         self.image_revision=0
         self.jobs={}
@@ -177,6 +180,8 @@ class Tasks:
 
     def watch_target(self, enabled: bool, foreground: bool = False) -> None:
         """Invalidate frames across target switches, cancellation and workspace reset."""
+        self.reuse.reset()
+        self.force_frame=False
         self.epoch+=1
         self.watch_enabled=enabled
         self.capture_errors=0
@@ -275,13 +280,14 @@ class Tasks:
         receipt=dict(tool=job.name,status=state,workspace=snapshot,observation=detail[:MAX_OBSERVATION])
         if state in {"state_changed","unverified"}:
             receipt["check"]="仅报告实际回执，不要把已请求说成已完成，勿盲目重试。"
-        await self.client.result(job.call,json.dumps(receipt,ensure_ascii=False))
+        await self.client.result(job.call,self.reuse.receipt(receipt,job.args,detail))
 
     async def publish_frame(self,job: Step,frame: dict,picture: str) -> None:
         """Commit image and preview atomically after checking the originating job."""
         if self.closed or self.held or job.stop.is_set() or self.jobs.get(job.id) is not job:
             return
         self.frame_id+=1
+        self.force_frame=bool(picture)
         self.image_revision=job.revision
         self.image=picture
         self.last_image_at=time.monotonic()
@@ -299,6 +305,7 @@ class Tasks:
         """Revoke just this job's pending observation."""
         job.abort()
         if self.image_revision==job.revision:
+            self.force_frame=False
             self.image=""
 
     def take_image(self,live: str) -> str:
@@ -306,10 +313,16 @@ class Tasks:
         if self.follow_front and self.front_handle != attached_window.foreground_handle():
             self.image=""
         if not self.image or time.monotonic()-self.last_image_at>MAX_FRAME_AGE:
-            return live
+            self.force_frame=False
+            return self.reuse.frame(live,"live")
+        source=f"window:{self.epoch}:{self.front_handle}"
+        picture=self.reuse.frame(self.image,source,self.force_frame)
+        self.image=""
+        self.force_frame=False
+        if not picture:
+            return ""
         self.journal.event("model_frame",frame_id=self.frame_id,app=self.surface.app,
                            age_ms=round(1000*(time.monotonic()-self.last_image_at)))
-        picture,self.image=self.image,""
         return picture
 
     async def publish(self,job: Step,state: str,detail: str) -> None:
@@ -641,6 +654,7 @@ class Tasks:
 
     async def close(self) -> None:
         self.closed=True
+        self.journal.event("context_reuse",frames=self.reuse.frames_saved,count=self.reuse.receipts_saved)
         if self.watcher:
             self.watcher.cancel()
             await asyncio.gather(self.watcher,return_exceptions=True)

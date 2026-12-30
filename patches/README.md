@@ -25,4 +25,4 @@ EIKO_BUILD_JOBS=4 bash build-engine.sh
 | tools/server/ws_handler.cpp | omni 语音块允许附带零或一帧画面 | 允许关闭视频后继续通话。多帧仍拒绝，上游报错文本仍写 exactly 1 |
 | tools/omni/omni.cpp | SML_TIMINGS 环境变量存在时在相应解码路径输出 SML_FRAME | content 排除控制和用户定义 token。decode_ms 不含采集、传输和音频播放，工具调用模式请另看网关 response.unit.metrics |
 
-设备编号取决于 CUDA_VISIBLE_DEVICES 的可见顺序，启动前检查 nvidia-smi。默认编译 SM 75 和 86，分别对应 RTX 2080 Ti 和 RTX 3080。GGML_CUDA_NO_PEER_COPY=ON 与 GGML_CUDA_NCCL=OFF 来自实机 CMakeCache。语言模型的 --tensor-split 6,4 表示相对分层权重，无法据此直接推算总显存占比。视觉与音频分别使用上游已有的 Omni_BACKEND_DEVICE 与 MTMD_BACKEND_DEVICE。需要在日志中核对最终设备，勿仅根据环境变量断定实际运行位置。
+设备编号取决于 CUDA_VISIBLE_DEVICES 的可见顺序，启动前检查 nvidia-smi。默认编译 SM 75 和 86，分别对应 RTX 2080 Ti 和 RTX 3080。GGML_CUDA_NO_PEER_COPY=ON 与 GGML_CUDA_NCCL=OFF 来自实机 CMakeCache。语言模型的 --tensor-split 55,45 表示相对分层权重，无法据此直接推算总显存占比。视觉与音频分别使用上游已有的 Omni_BACKEND_DEVICE 与 MTMD_BACKEND_DEVICE。需要在日志中核对最终设备，勿仅根据环境变量断定实际运行位置。

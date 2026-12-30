@@ -28,7 +28,7 @@ flowchart LR
 
 | 模块 | 实机放置 | 控制项 |
 |---|---|---|
-| 语言主干 | 两张卡按层分配 | `--split-mode layer --tensor-split 6,4 -ngl 99` |
+| 语言主干 | 两张卡按层分配 | `--split-mode layer --tensor-split 55,45 -ngl 99` |
 | 视觉编码器 | 3080 | `Omni_BACKEND_DEVICE=CUDA0` |
 | 音频编码器 | 2080 Ti | `MTMD_BACKEND_DEVICE=CUDA1` |
 | 自回归语音模型 | 3080 | `SML_TTS_GPU=0` |
