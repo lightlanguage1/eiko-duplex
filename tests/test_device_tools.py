@@ -3,7 +3,7 @@ import unittest
 from threading import Event
 from unittest.mock import patch
 
-import device_tools as devices
+from backend import device_tools as devices
 
 
 class DeviceToolTests(unittest.TestCase):

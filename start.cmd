@@ -1,5 +1,5 @@
 @echo off
 cd /d "%~dp0"
-if not defined EIKO_PYTHON set "EIKO_PYTHON=%LocalAppData%\Programs\Python\Python310\python.exe"
-"%EIKO_PYTHON%" -B launch.py --open
-if errorlevel 1 pause
+chcp 65001 >nul
+if not defined EIKO_RESEARCH_MAP set "EIKO_RESEARCH_MAP=F:\研究\stream-memory-lab\research_map"
+start "" "%EIKO_RESEARCH_MAP%\..\EIKO.exe" --home

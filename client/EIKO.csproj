@@ -7,12 +7,19 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <ApplicationIcon>EIKO.ico</ApplicationIcon>
+    <NoWin32Manifest>false</NoWin32Manifest>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <AssemblyName>EIKO.Native</AssemblyName>
-    <PublishDir>$(MSBuildProjectDirectory)\bin\desktop\</PublishDir>
+    <PublishDir>$(MSBuildProjectDirectory)\bin\bundle\</PublishDir>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Orb.png" LogicalName="Orb.png" />
-    <EmbeddedResource Include="EIKO.ico" LogicalName="EIKO.ico" />
+    <EmbeddedResource Include="CaleSources.json.gz" LogicalName="CaleSources" />
   </ItemGroup>
+  <Target Name="RestoreCale" BeforeTargets="PrepareForBuild" Condition="!Exists('$(MSBuildProjectDirectory)\CaleSources.json.gz')">
+    <PropertyGroup>
+      <CalePython Condition="'$(EIKO_PYTHON)' != ''">$(EIKO_PYTHON)</CalePython>
+      <CalePython Condition="'$(CalePython)' == ''">python</CalePython>
+    </PropertyGroup>
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="&quot;$(CalePython)&quot; -B restore_cale.py" />
+  </Target>
 </Project>

@@ -5,10 +5,10 @@ import logging
 from pathlib import Path
 
 from aiohttp import web, WSMsgType
-from omni_client import OmniClient
-from actions import preload, resources, Tasks
-from session_journal import SessionJournal
-from system_tools import local_time
+from backend.omni_client import OmniClient
+from backend.actions import preload, resources, Tasks
+from backend.session_journal import SessionJournal
+from backend.system_tools import local_time
 from research_service import start_research
 from collections.abc import AsyncIterator
 

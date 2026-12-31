@@ -6,7 +6,6 @@ import subprocess
 import sys
 import time
 import urllib.request
-import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -67,10 +66,12 @@ def start_gateway() -> subprocess.Popen | None:
 
 def main() -> None:
     """Keep the launcher alive for Windows process ownership."""
+    if '--open' in sys.argv:
+        home = Path(os.environ.get("EIKO_RESEARCH_MAP", r"F:\研究\stream-memory-lab\research_map")).parent
+        subprocess.Popen([str(home / "EIKO.exe"), "--home"], cwd=home)
+        return
     workers = [worker for worker in (start_engine(), start_gateway()) if worker]
     print(UI, flush=True)
-    if '--open' in sys.argv:
-        webbrowser.open(UI)
     try:
         while workers and all(worker.poll() is None for worker in workers):
             time.sleep(2)

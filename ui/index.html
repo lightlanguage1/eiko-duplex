@@ -531,6 +531,7 @@ function render_resources(reading) {
 
 /** @returns {Promise<void>} 独立刷新，超时或错误不影响音视频。 */
 async function refresh_resources() {
+  if (document.hidden) return
   try {
     const response = await fetch('/resources',{cache:'no-store',signal:AbortSignal.timeout(RESOURCE_TIMEOUT)})
     if (!response.ok) throw new Error(String(response.status))
@@ -1040,6 +1041,7 @@ function end_call(reason = '') {
   elements.caption.textContent = ''
   close_camera()
   if (!call) return
+  if (call.wave_frame != null) cancelAnimationFrame(call.wave_frame)
   interrupt_playback(call)
   elements.interrupt.hidden=true
   elements.textOnly.hidden=false
@@ -1144,22 +1146,47 @@ function format_duration(seconds) {
   return [Math.floor(seconds / 60),seconds % 60].map(value => String(value).padStart(2,'0')).join(':')
 }
 
+const WAVE_INTERVAL = SECOND / 30
+const STATUS_INTERVAL = 50
+const PHASE_PER_SECOND = 4
+
+/** @param {object} call 只为可见且正在变化的波形安排一帧。 */
+function schedule_wave(call) {
+  if (document.hidden || elements.homeStage.hidden || elements.wave.hidden || reduced_motion.matches) return
+  if (call.wave_frame != null || (!call.amplitude && !call.wave_active)) return
+  call.wave_frame = requestAnimationFrame(timestamp => render_wave(call,timestamp))
+}
+
+/** @param {object} call 当前会话 @param {number} timestamp 浏览器绘制时间。 */
+function render_wave(call,timestamp) {
+  call.wave_frame = null
+  if (session !== call || document.hidden || elements.homeStage.hidden || elements.wave.hidden || reduced_motion.matches) return
+  const delta = Math.min(STATUS_INTERVAL,timestamp - (call.wave_time ?? timestamp - WAVE_INTERVAL))
+  if (timestamp >= (call.next_frame ?? 0)) {
+    call.wave_time = timestamp
+    call.next_frame = (timestamp - (call.next_frame ?? 0) >= WAVE_INTERVAL ? timestamp : call.next_frame ?? timestamp) + WAVE_INTERVAL
+    call.phase = (call.phase || 0) + call.amplitude * PHASE_PER_SECOND * delta / SECOND
+    call.wave_active = call.amplitude > 0
+    draw_wave(call.amplitude,call.phase)
+  }
+  schedule_wave(call)
+}
+
 /** @param {object} call 根据真实输入与播放电平更新显示。 */
 function update_display(call) {
   if (session !== call) return
   const elapsed = performance.now() - call.started
   report_playback(call,elapsed)
+  setTimeout(() => update_display(call),document.hidden ? SECOND : STATUS_INTERVAL)
+  if (document.hidden) return
   const input = call.muted ? 0 : measure_level(call.input_meter)
-  const amplitude = Math.max(input,measure_level(call.output_meter))
-  elements.duration.textContent = format_duration(Math.floor(elapsed / SECOND))
-  elements.level.value = input
+  call.amplitude = Math.max(input,measure_level(call.output_meter))
+  const duration = format_duration(Math.floor(elapsed / SECOND))
+  if (elements.duration.textContent !== duration) elements.duration.textContent = duration
+  if (elements.level.value !== input) elements.level.value = input
   const title = call.sources.size ? '模型正在说话' : call.textOnly ? '文字对话' : call.muted ? '麦克风已静音' : '正在聆听'
   if (elements.headline.textContent !== title) elements.headline.textContent = title
-  if (!elements.wave.hidden && !reduced_motion.matches) {
-    call.phase = (call.phase || 0) + amplitude * 0.2
-    draw_wave(amplitude,call.phase)
-  }
-  setTimeout(() => update_display(call),50)
+  schedule_wave(call)
 }
 
 /** 适配不同窗口宽度和屏幕像素比。 */

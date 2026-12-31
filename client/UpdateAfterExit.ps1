@@ -1,16 +1,17 @@
-# One-time deployment. Never disconnect an active WebSocket or launch a second model.
+﻿# One-time deployment. Never disconnect an active WebSocket or launch a second model.
 param([int]$OldClient,[int]$OldRelay,[switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$desktop = Join-Path $PSScriptRoot 'bin\desktop\EIKO.Native.exe'
+$homeRoot = if ($env:EIKO_RESEARCH_MAP) { Split-Path $env:EIKO_RESEARCH_MAP -Parent } else { 'F:\研究\stream-memory-lab' }
+$desktop = Join-Path $homeRoot 'EIKO.exe'
 $client = Get-Process -Id $OldClient -ErrorAction SilentlyContinue
 if ($client -and $client.Path -ne $desktop) { throw 'Unexpected client path' }
 $relay = Get-CimInstance Win32_Process -Filter "ProcessId=$OldRelay"
 if ($relay -and $relay.CommandLine -notmatch 'python.exe"? -B gateway\.py$') { throw 'Unexpected gateway path' }
 if ($CheckOnly) { Write-Output 'Checked process identities. No changes.'; exit 0 }
 if ($client) { $client.WaitForExit() }
-if (Get-Process -Name EIKO.Native -ErrorAction SilentlyContinue) { throw 'A new client is already running' }
-dotnet publish EIKO.csproj -c Release --no-restore -v:q
+if (Get-Process -Name EIKO -ErrorAction SilentlyContinue) { throw 'A new client is already running' }
+& (Join-Path $homeRoot 'configs\publish-eiko.ps1')
 if ($LASTEXITCODE) { throw 'Publish failed' }
 if ($relay) {
     $worker = Get-CimInstance Win32_Process -Filter "ProcessId=$OldRelay"

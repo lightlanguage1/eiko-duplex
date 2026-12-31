@@ -2,16 +2,16 @@
 import base64
 import io
 from PIL import Image
-from actions import check_target_pixels
+from backend.actions import check_target_pixels
 from copy import deepcopy
 from unittest import TestCase, main
 from unittest.mock import patch
 import threading
-import attached_window
+from backend import attached_window
 
-from navigation_policy import is_navigation
-from private_uia import named_control
-from uia_binding import bind_control, readback, relocate
+from backend.navigation_policy import is_navigation
+from backend.private_uia import named_control
+from backend.uia_binding import bind_control, readback, relocate
 
 
 def controls() -> list[dict]:

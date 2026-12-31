@@ -80,6 +80,7 @@ internal sealed partial class CommandBar
     private void BeginMedia()
     {
         if(ready || session==null)return;
+        connectedAt=Environment.TickCount64;
         ready=true;
         var source=session;
         if(preview || replaying)loudness=0;

@@ -4,11 +4,11 @@ from collections import deque
 from threading import Event
 from unittest.mock import AsyncMock, Mock, patch
 from types import SimpleNamespace
-import native_apps
-from actions import Step
+from backend import native_apps
+from backend.actions import Step
 
-from actions import Tasks
-import visual_input as vision
+from backend.actions import Tasks
+from backend import visual_input as vision
 
 
 class VisualTests(unittest.TestCase):
@@ -24,8 +24,8 @@ class VisualTests(unittest.TestCase):
         self.assertFalse(vision.verify_draft("", "今","今天"))
         self.assertTrue(vision.verify_draft("", "今 天","今天"))
 
-    @patch("visual_input.classify",return_value="surface")
-    @patch("visual_input.message")
+    @patch("backend.visual_input.classify",return_value="surface")
+    @patch("backend.visual_input.message")
     def test_window_delivery(self, dispatch: Mock, classify: Mock) -> None:
         """Send text only to an owned window."""
         space=Mock()
@@ -49,9 +49,9 @@ class VisualTests(unittest.TestCase):
             session.check_previous_attempt(dict(x=503,y=493),"frame")
         session.check_previous_attempt(dict(x=622,y=842),"frame")
 
-    @patch("visual_input.foreground_handle",return_value=99)
-    @patch("visual_input.classify",return_value="qt51514qwindowicon")
-    @patch("visual_input.message")
+    @patch("backend.visual_input.foreground_handle",return_value=99)
+    @patch("backend.visual_input.classify",return_value="qt51514qwindowicon")
+    @patch("backend.visual_input.message")
     def test_focus_scope(self, dispatch: Mock, classify: Mock, foreground: Mock) -> None:
         """Pair local notifications even after cancellation, without changing OS focus."""
         space=Mock()
@@ -67,9 +67,9 @@ class VisualTests(unittest.TestCase):
             pass
         dispatch.assert_not_called()
 
-    @patch("visual_input.foreground_handle",side_effect=[99,77])
-    @patch("visual_input.classify",return_value="qt51514qwindowicon")
-    @patch("visual_input.message")
+    @patch("backend.visual_input.foreground_handle",side_effect=[99,77])
+    @patch("backend.visual_input.classify",return_value="qt51514qwindowicon")
+    @patch("backend.visual_input.message")
     def test_user_took_focus(self, dispatch: Mock, classify: Mock, foreground: Mock) -> None:
         """Do not send a blur signal to a newly active application."""
         space=Mock()
@@ -79,7 +79,7 @@ class VisualTests(unittest.TestCase):
             pass
         dispatch.assert_called_once_with(77,7)
 
-    @patch("visual_input.read_region",side_effect=["工具栏","","晚 安"])
+    @patch("backend.visual_input.read_region",side_effect=["工具栏","","晚 安"])
     def test_two_character_patch(self, reader: Mock) -> None:
         """A short draft may only be readable in the changed portion of a field."""
         before=vision.np.zeros((120,620,3),dtype=vision.np.uint8)
@@ -129,7 +129,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.session.visual_attempts)
         self.assertEqual(self.session.journal.event.call_args.kwargs["phase"],"not_dispatched")
 
-    @patch("native_apps.user.SendMessageTimeoutW",return_value=0)
+    @patch("backend.native_apps.user.SendMessageTimeoutW",return_value=0)
     async def test_timed_out_character(self, send: Mock) -> None:
         import asyncio
         async def deliver(name: str, params: dict, stop: Event) -> None:
@@ -141,7 +141,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.session.check_previous_attempt(self.params,"frame")
         self.assertIsNone(native_apps.active_dispatch.get())
 
-    @patch("native_apps.user.SendMessageTimeoutW",return_value=1)
+    @patch("backend.native_apps.user.SendMessageTimeoutW",return_value=1)
     async def test_focus_click_only(self, send: Mock) -> None:
         async def deliver(name: str, params: dict, stop: Event) -> None:
             native_apps.message(77,native_apps.WM_DOWN)
@@ -151,10 +151,10 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             await self.session.dispatch_visual(self.job,self.params)
         self.assertFalse(self.session.visual_attempts)
 
-    @patch("visual_input.USER.GetForegroundWindow",return_value=99)
-    @patch("attached_window.window_record",return_value=None)
+    @patch("backend.visual_input.USER.GetForegroundWindow",return_value=99)
+    @patch("backend.attached_window.window_record",return_value=None)
     def test_unreadable_foreground(self, record: Mock, foreground: Mock) -> None:
-        import attached_window
+        from backend import attached_window
         self.assertEqual(attached_window.foreground_handle(),0)
         self.assertEqual(vision.foreground_handle(),99)
         space=Mock()

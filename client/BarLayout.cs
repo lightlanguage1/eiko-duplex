@@ -99,6 +99,7 @@ internal sealed partial class CommandBar
     private void BuildMenu()
     {
         settings.Font=Font;
+        settings.Items.Add("EIKO 工作台",null,(_,_)=>ShowHome());
         settings.Items.Add("查看当前操作",null,(_,_)=>ToggleDetails());
         settings.Items.Add("输入指令",null,(_,_)=>OpenComposer());
         settings.Items.Add("重新连接",null,(_,_)=>Connect());

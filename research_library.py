@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from threading import Event
 
-from operations import schema
+from backend.operations import schema
 
 MAP_ROOT = Path(os.environ.get("EIKO_RESEARCH_MAP",r"F:\研究\stream-memory-lab\research_map"))
 LIMIT = 1650

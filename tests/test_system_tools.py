@@ -6,10 +6,10 @@ from datetime import datetime
 from unittest import TestCase, IsolatedAsyncioTestCase, main
 from unittest.mock import AsyncMock, Mock, patch
 
-import actions
-import system_tools
-from omni_client import _build_session
-from tools_omni import PROMPT, TOOLS
+from backend import actions
+from backend import system_tools
+from backend.omni_client import _build_session
+from backend.tools_omni import PROMPT, TOOLS
 
 
 class SystemToolsTests(TestCase):

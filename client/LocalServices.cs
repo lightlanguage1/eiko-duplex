@@ -11,7 +11,7 @@ internal static class LocalServices
         { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(3) };
 
     /// <summary>Read bounded response markers matching launch.py.</summary>
-    private static async Task<bool> CheckEndpoint(string address, string marker)
+    internal static async Task<bool> CheckEndpoint(string address, string marker)
     {
         try
         {
@@ -29,8 +29,9 @@ internal static class LocalServices
     }
 
     /// <summary>Find the existing launcher relative to the published application.</summary>
-    private static string FindRoot()
+    internal static string FindRoot()
     {
+        if (WorkspacePaths.IsIntegrated) return WorkspacePaths.VoiceRoot;
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder != null; folder = folder.Parent)
             if (File.Exists(Path.Combine(folder.FullName, "launch.py"))) return folder.FullName;
         throw new FileNotFoundException("未找到同目录树下的 launch.py。");

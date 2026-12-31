@@ -8,7 +8,8 @@ internal sealed partial class CommandBar
     private readonly SceneRenderer renderer=new();
     private readonly System.Windows.Forms.Timer paintClock=new(){Interval=16};
     private bool nativeFailed,painting,dirty=true;
-    private long speechEnd,thoughtEnd,lastCaret;
+    private const int IdleFrameMs=30, CaretBlinkMs=500;
+    private long speechEnd,thoughtEnd,lastFrame;
     private float energy;
     private int Edge=>Units(9);
     private bool Pending => microphone && !ready;
@@ -65,11 +66,14 @@ internal sealed partial class CommandBar
     private void RenderDesktop()
     {
         if(!Visible || painting || quitting || !renderer.Active || Width<=0 || Height<=0)return;
-        if(!dirty && !Glowing && !Working && !ShowOrb && !motion.Enabled && !Pending && !(microphone && composing)
-            && (!prompt.Focused || Environment.TickCount64-lastCaret<200))return;
+        long now=Environment.TickCount64;
+        bool animating=Glowing || Working || motion.Enabled || Pending || (microphone && composing);
+        if(!dirty && !animating && IdleOrb && now-lastFrame<IdleFrameMs)return;
+        if(!dirty && !animating && !ShowOrb
+            && (!prompt.Focused || now/CaretBlinkMs==lastFrame/CaretBlinkMs))return;
         painting=true;
         try{
-            lastCaret=Environment.TickCount64;
+            lastFrame=now;
             renderer.Render(ClientSize,PaintFrame);
             if(!renderer.Present())BeginInvoke(FallbackSurface);
             dirty=false;
@@ -122,7 +126,7 @@ internal sealed partial class CommandBar
 
     private void PaintCaret(Graphics canvas)
     {
-        if(!prompt.Focused || prompt.SelectionLength!=0 || Environment.TickCount64/500%2!=0)return;
+        if(!prompt.Focused || prompt.SelectionLength!=0 || lastFrame/CaretBlinkMs%2!=0)return;
         Point point=prompt.GetPositionFromCharIndex(prompt.SelectionStart);
         point.Offset(prompt.Location);
         if(prompt.Bounds.Contains(point))canvas.DrawLine(Pens.Black,point.X,point.Y,point.X,point.Y+prompt.Font.Height);

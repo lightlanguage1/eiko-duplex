@@ -7,25 +7,42 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args.FirstOrDefault()=="--control")return DesktopControl.Send(args[1..]);
         ApplicationConfiguration.Initialize();
         if(args.Contains("--preview-motion"))return CommandBar.PreviewMotion();
-        if(args.Contains("--make-assets")){GlassOrb.WriteAssets(Environment.CurrentDirectory);return 0;}
         if(args.Contains("--verify-focus"))return CommandBar.VerifyFocus();
         if(args.Contains("--verify-pin"))return CommandBar.VerifyPin();
         if(args.Contains("--live-check"))return CommandBar.LiveCheck();
         if (args.Contains("--verify")) return NativeCheck.Run(args.Contains("--dialog"),args.Contains("--voice"));
+        if (args.Contains("--verify-home")) return WorkspaceHome.Verify();
+        bool shelf=args.Contains("--shelf"), chat=args.Contains("--chat");
+        using var showShelf=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\EIKO.Native.Shelf");
+        using var showChat=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\EIKO.Native.Chat");
+        bool home = shelf || chat || args.Contains("--home") || (WorkspacePaths.IsIntegrated && !args.Contains("--hidden"));
+        using var showHome = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\EIKO.Native.Home");
         using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\EIKO.Native.Show", out bool first);
-        if (!first) { signal.Set(); return 0; }
+        if (!first) { (shelf ? showShelf : chat ? showChat : home ? showHome : signal).Set(); return 0; }
         using var window = new CommandBar();
         using var timer = new Timer { Interval = 250 };
-        timer.Tick += (_, _) => { if (signal.WaitOne(0)) window.Reveal(); };
+        timer.Tick += (_, _) => {
+            if(showShelf.WaitOne(0))window.ShowHome("shelf");
+            else if(showChat.WaitOne(0))window.ShowHome("chat");
+            else if(showHome.WaitOne(0))window.ShowHome();
+            else if(signal.WaitOne(0))window.Reveal();
+        };
         timer.Start();
         _ = window.Handle;
-        if (!args.Contains("--hidden")) window.Show();
-        window.BeginInvoke(window.Connect);
+        using var pipe=new DesktopControl(window);
+        if (home) window.ShowHome(shelf?"shelf":chat?"chat":"start");
+        else
+        {
+            if (!args.Contains("--hidden")) window.Show();
+            window.BeginInvoke(window.Connect);
+        }
         Application.Run();
         return 0;
     }
+
 }
 
 /// <summary>Native topmost bar. No browser engine, global input synthesis or UI automation.</summary>
@@ -71,9 +88,21 @@ internal sealed partial class CommandBar : Form
         FormClosing+=(_,args)=>{ if (!quitting && args.CloseReason==CloseReason.UserClosing){args.Cancel=true; Hide();} };
     }
 
+    private WorkspaceHome? workspace;
+
+    internal void ShowHome(string? page=null)
+    {
+        if (quitting || preview) return;
+        if (workspace is null || workspace.IsDisposed)
+            workspace = new WorkspaceHome(Reveal, Quit,initial:page??"start");
+        else if(page!=null)workspace.SelectPage(page);
+        workspace.Present();
+    }
+
     private void SetupTray()
     {
         var menu=new ContextMenuStrip();
+        menu.Items.Add("EIKO 工作台",null,(_,_)=>ShowHome());
         var toggle=menu.Items.Add("显示命令条",null,(_,_)=>Reveal());
         menu.Items.Add("停止当前操作",null,(_,_)=>StopAction());
         menu.Items.Add("结束通话",null,(_,_)=>EndCall("已断开"));
@@ -129,6 +158,7 @@ internal sealed partial class CommandBar : Form
     {
         if (preview) return;
         Show();
+        Connect();
         RestorePin();
         Activate();
         OpenComposer();
@@ -178,6 +208,7 @@ internal sealed partial class CommandBar : Form
         if(disposing && !IsDisposed)
         {
             quitting=true;
+            workspace?.Dispose();
             lifetime.Cancel();
             if(registered) UnregisterHotKey(Handle,Toggle);
             tray.ContextMenuStrip?.Dispose();

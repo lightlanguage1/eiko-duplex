@@ -2,7 +2,7 @@
 import unittest
 from threading import Event
 from unittest.mock import AsyncMock,patch
-from background_search import SearchSession,parse_results,relevant_hits
+from backend.background_search import SearchSession,parse_results,relevant_hits
 
 FEED=b"""<rss><channel>
 <item><title>MiniCPM</title><link>https://github.com/OpenBMB/MiniCPM</link><description>OpenBMB</description></item>
@@ -20,11 +20,11 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_isolation(self) -> None:
         session=SearchSession()
-        with patch("background_search.download_feed",AsyncMock(return_value=FEED)):
+        with patch("backend.background_search.download_feed",AsyncMock(return_value=FEED)):
             self.assertIn("MiniCPM",await session.search("OpenBMB",Event()))
         with self.assertRaises(ValueError):
             await SearchSession().read(1,Event())
-        with patch("background_search.fetch_document",AsyncMock(return_value=b"<script>fake</script><p>source</p>")):
+        with patch("backend.background_search.fetch_document",AsyncMock(return_value=b"<script>fake</script><p>source</p>")):
             reply=await session.read(1,Event())
             self.assertIn("source",reply)
             self.assertNotIn("fake",reply)
@@ -33,7 +33,7 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
         session=SearchSession()
         stop=Event()
         stop.set()
-        with patch("background_search.download_feed",AsyncMock(return_value=FEED)):
+        with patch("backend.background_search.download_feed",AsyncMock(return_value=FEED)):
             with self.assertRaises(InterruptedError):
                 await session.search("MiniCPM",stop)
         self.assertFalse(session.hits)

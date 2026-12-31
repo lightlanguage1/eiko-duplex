@@ -5,7 +5,7 @@ from threading import Event
 from unittest import TestCase, main
 from unittest.mock import patch
 
-import file_tools
+from backend import file_tools
 
 
 class FileToolsTests(TestCase):

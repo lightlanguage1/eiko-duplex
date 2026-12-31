@@ -2,14 +2,14 @@
 import unittest
 from unittest.mock import patch
 
-from context_policy import SessionReuse, fc_window
-from omni_client import _build_session
+from backend.context_policy import SessionReuse, fc_window
+from backend.omni_client import _build_session
 
 
 class ContextPolicyTests(unittest.TestCase):
     def test_window(self) -> None:
         """Only FC sessions should use unit-based eviction."""
-        with patch("context_policy.engine_capacity", return_value=262144):
+        with patch("backend.context_policy.engine_capacity", return_value=262144):
             settings = _build_session(True, [{"name":"observe"}], "")["payload"]["config"]
         self.assertEqual(settings["sliding_window_mode"], "kv_surgery")
         self.assertEqual(settings["context_max_units"], 1024)
@@ -19,7 +19,7 @@ class ContextPolicyTests(unittest.TestCase):
     def test_frames(self) -> None:
         """Different sources, operations and periodic refresh must reach the model."""
         cache = SessionReuse()
-        with patch("context_policy.time.monotonic", side_effect=[0,1,2,3,4,16,17]):
+        with patch("backend.context_policy.time.monotonic", side_effect=[0,1,2,3,4,16,17]):
             self.assertEqual(cache.frame("a","live"), "a")
             self.assertFalse(cache.frame("a","live"))
             self.assertEqual(cache.frame("a","desktop"), "a")
@@ -34,7 +34,7 @@ class ContextPolicyTests(unittest.TestCase):
         """Unseen suffixes, different arguments and failures invalidate reuse."""
         cache = SessionReuse()
         packet = dict(tool="observe",status="done",observation="说明"*120)
-        with patch("context_policy.time.monotonic", side_effect=[0,1,2,3,12]):
+        with patch("backend.context_policy.time.monotonic", side_effect=[0,1,2,3,12]):
             full = cache.receipt(packet, {}, "a")
             self.assertLess(len(cache.receipt(packet, {}, "a")), len(full))
             self.assertEqual(cache.receipt(packet, {}, "b"), full)

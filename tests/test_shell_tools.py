@@ -4,7 +4,7 @@ from threading import Event
 from unittest import TestCase, main
 from unittest.mock import patch
 
-import shell_tools as shell
+from backend import shell_tools as shell
 
 EDITOR = Path(r"C:\Example\Code.exe")
 RECORDS = [{"name": "Visual Studio Code", "path": str(EDITOR)}]
