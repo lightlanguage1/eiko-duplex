@@ -293,7 +293,7 @@ class Tasks:
             mode=("foreground" if self.follow_front else "window") if self.watch_enabled else "off"
             await self.send(dict(type="view",mode=mode))
         if job.name in {"uia_action","click","press_button"} and state=="done":
-            state="state_changed" if "目标状态变化：" in detail.partition("。核对画面")[0] else "unverified"
+            state="state_changed" if detail.startswith("已发送一次点击。目标状态变化：") else "unverified"
         if state=="done" and job.name in {"open_settings","show_in_explorer","open_app"} and detail.startswith("已请求"):
             state="unverified"
         if state=="unverified" and self.surface.app:
@@ -589,6 +589,8 @@ class Tasks:
         finally:
             active_dispatch.reset(token)
             sent=dispatch.typed if job.name=="visual_draft" else dispatch.clicked
+            if job.name == "click" and dispatch.clicked and self.epoch == epoch:
+                self.await_observation.add(self.surface.app)
             if sent and self.epoch==epoch:
                 self.visual_attempts.append((params["x"],params["y"],picture,self.action_key(params),not verified))
             phase="verified" if verified else "unverified" if sent else "not_dispatched"
@@ -637,7 +639,10 @@ class Tasks:
             raise ValueError("前台窗口已改变，未执行旧指令")
         if job.name in {"click","visual_draft"} and "proposal" not in params:
             return await self.dispatch_visual(job,params)
-        receipt=await self.surface.perform(job.name,params,job.stop)
+        if job.name in {"uia_action", "click", "press_button"}:
+            receipt = await self.dispatch_bound(job, params)
+        else:
+            receipt = await self.surface.perform(job.name,params,job.stop)
         if "resolved_control" in params:
             self.journal.event("relocation",id=job.id,current_control=params["resolved_control"],
                                relocated=params["resolved_control"]!=params["control"])
@@ -645,9 +650,26 @@ class Tasks:
             await asyncio.to_thread(self.files.register_snapshot,receipt)
         return receipt
 
+    async def dispatch_bound(self, job: Step, params: dict) -> str:
+        """Fence uncertain deliveries even if the worker times out or is cancelled."""
+        application = self.surface.app
+        dispatch = InputDispatch()
+        token = active_dispatch.set(dispatch)
+        try:
+            receipt = await self.surface.perform(job.name, params, job.stop)
+        finally:
+            active_dispatch.reset(token)
+            if dispatch.clicked:
+                self.await_observation.add(application)
+        if receipt.startswith("已发送一次点击。目标状态变化："):
+            self.await_observation.discard(application)
+        return receipt
+
     async def refresh_failed_target(self, job: Step, reason: str) -> str:
         """Refresh visual evidence without replaying a side effect or changing windows."""
-        if job.name not in {"click","visual_draft","uia_action"} or not self.surface.app:
+        if reason.startswith(("未点击，", "可能已点击，")) and "。已刷新，请按新名称核对。" in reason:
+            return reason
+        if job.name not in {"click","visual_draft","uia_action","press_button"} or not self.surface.app:
             return reason
         if self.closed or self.held or job.stop.is_set() or self.web_view or self.dynamic:
             return reason

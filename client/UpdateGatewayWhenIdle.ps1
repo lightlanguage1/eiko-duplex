@@ -33,9 +33,8 @@ function Get-EngineIdentity {
     $location=& wsl.exe @distribution -- readlink "/proc/$EngineId/cwd"
     $binary=& wsl.exe @distribution -- readlink "/proc/$EngineId/exe"
     $arguments=& wsl.exe @distribution -- ps -p "$EngineId" -o args=
-    $probe=@(& wsl.exe @distribution --cd "$root" -- bash ./inference.sh --check)
-    if ($LASTEXITCODE -or $probe[0] -notmatch '^Server: (.+)$') {throw 'Cannot resolve engine'}
-    $expected=& wsl.exe @distribution --cd "$root" -- readlink -f -- $Matches[1]
+    $expected=& wsl.exe @distribution --cd "$root" -- bash ./inference.sh --server-path
+    if ($LASTEXITCODE) {throw 'Cannot resolve engine'}
     if (!$expected -or !$directory -or $location -ne $directory -or ($binary -replace ' \(deleted\)$','') -cne $expected -or
         $arguments -notmatch 'MiniCPM-o-5_5-Q4_K_M\.gguf .*--port 19095\b') {throw 'Unknown engine'}
     $entry=& wsl.exe @distribution -- cat /proc/net/tcp | Where-Object {$_ -match '0100007F:4A97\s+\S+\s+0A\s'}

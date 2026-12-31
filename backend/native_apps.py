@@ -161,6 +161,7 @@ def replace_text(space: Workspace, control: tuple, value: str, stop: Event) -> s
 
 def send_pointer(space: Workspace, point: win.POINT, click: bool, stop: Event) -> str:
     """Deliver local mouse messages to the specific private HWND without system input."""
+    foreground = user.GetForegroundWindow() if click else None
     handle,local=hit_test(space,point)
     if classify(handle)=="blocked":
         raise ValueError("不操作受保护控件")
@@ -171,11 +172,19 @@ def send_pointer(space: Workspace, point: win.POINT, click: bool, stop: Event) -
     if not click:
         return "指针已移动"
     check_cancel(stop)
-    if hit_test(space,point)[0]!=handle:
+    current, offset = hit_test(space, point)
+    if current != handle or (offset.x, offset.y) != (local.x, local.y) or classify(handle) == "blocked":
         raise ValueError("控件已改变，操作中止")
+    # A private non-input desktop normally has no foreground HWND.
+    isolated = isinstance(space, Workspace) and space.owns(handle)
+    if (not foreground and not isolated) or user.GetForegroundWindow() != foreground:
+        raise ValueError("前台窗口发生变化，已停止点击")
+    check_cancel(stop)
     message(handle,WM_DOWN,1,position)
     if space.owns(handle):
         message(handle,WM_UP,0,position)
     time.sleep(.08)
+    if user.GetForegroundWindow() != foreground:
+        raise ValueError("点击后前台窗口变化，未验证结果，禁止重试")
     show_at(space,"独立指针","click",point)
     return "已向独立窗口发送点击，请结合新画面判断效果"

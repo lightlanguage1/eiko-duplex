@@ -9,14 +9,14 @@ from backend import visual_input
 from backend.uia_binding import ControlBinding, bind_control, readback
 from backend.navigation_policy import is_navigation, navigation_at
 from backend.control_map import target_button,map_buttons
-from backend.native_apps import (MAX_CHARS, check_cancel, control_rows, dimensions, hit_test, read_text,
+from backend.native_apps import (MAX_CHARS, active_dispatch, check_cancel, control_rows, dimensions, hit_test, read_text,
                          replace_text, send_pointer, show_at, win)
 from backend.operations import write_sheet, describe_usage
 
 
 WRITES = {"edit_text","append_text","replace_text"}
 PREVIEW_CHARS = 500
-READBACK_DELAY = 0.16
+READBACK_DELAYS = (0.0, 0.16, 0.32, 0.48)
 
 def compose_edit(name: str, original: str, fields: dict) -> str:
     """Build a local edit in O(text length) without guessing missing anchors."""
@@ -234,13 +234,20 @@ class Surface:
         return f"{self.app} · UIA #{current_number} 点击 {target['role']} {target['label']} · {args['purpose']}"
 
     def verify_uia(self, binding: ControlBinding, stop: Event) -> str:
-        """Read after delivery, waiting one extra UI transition at most; never click twice."""
-        observation = self.observe()
-        result = readback(binding, self.tree)
-        if "未验证" in result and not stop.wait(READBACK_DELAY):
+        """Poll only observations. Require two consecutive matching changes before reporting."""
+        previous = ""
+        for delay in READBACK_DELAYS:
+            if stop.wait(delay):
+                raise InterruptedError
             observation = self.observe()
+            check_cancel(stop)
             result = readback(binding, self.tree)
-        check_cancel(stop)
+            if result.startswith("目标状态变化：") and result == previous:
+                break
+            previous = result
+        else:
+            if result.startswith("目标状态变化："):
+                result = "目标变化尚未稳定，未验证操作结果"
         return f"已发送一次点击。{result}。核对画面后再判断，勿重复点击。{observation}"
 
     def execute_uia(self, args: dict, stop: Event) -> str:
@@ -263,7 +270,8 @@ class Surface:
             check_cancel(stop)
             return self.verify_uia(current, stop)
         except ValueError as error:
-            raise self.refresh_error(error, delivered=True) from error
+            dispatch = active_dispatch.get()
+            raise self.refresh_error(error, delivered=dispatch is None or dispatch.clicked) from error
 
     def prepare_edit(self, name: str, args: dict) -> str:
         """Keep a copy of the exact edit value considered during approval."""

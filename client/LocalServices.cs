@@ -84,6 +84,24 @@ internal static class LocalServices
         return Process.Start(options)!;
     }
 
+    private static string ReadStartupReason()
+    {
+        var path=Path.Combine(FindRoot(),"engine-start.log");
+        if(!File.Exists(path))return "";
+        try{
+            var issue=File.ReadLines(path).Take(20).FirstOrDefault(line=>line.StartsWith("EIKO: "));
+            if(issue==null)return "";
+            var memory=System.Text.RegularExpressions.Regex.Match(issue,@"RAM of (\d+)/(\d+) MiB");
+            if(memory.Success)
+                return $"内存不足，已停止加载。Windows 需可用 {memory.Groups[1].Value} MiB，WSL 需可用 {memory.Groups[2].Value} MiB。请释放内存或增加显卡分担。";
+            return issue[..Math.Min(issue.Length,240)];
+        }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException){
+            Trace.WriteLine(error.Message);
+            return "";
+        }
+    }
+
     /// <summary>Connect once, without automatic restarts or service shutdown on exit.</summary>
     internal static async Task EnsureReady(bool verifyOnly, CancellationToken cancellation, Action<string> report)
     {
@@ -104,7 +122,11 @@ internal static class LocalServices
             engine = await CheckEndpoint(Health, "comni");
             if (engine && await CheckEndpoint(Home+"resources", "ram_total")) return;
             report(engine ? "正在等待通话服务就绪…" : "正在等待本地引擎就绪…");
-            if (launcher.HasExited) break;
+            if (launcher.HasExited){
+                string reason=engine?"":ReadStartupReason();
+                if(reason.Length>0)throw new IOException(reason);
+                break;
+            }
         }
         throw new IOException("启动未完成，请检查 engine.log 和 gateway.log。");
     }

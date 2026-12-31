@@ -1,0 +1,34 @@
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -419,4 +419,18 @@
+     }
+ 
++    // This fork uses F16 x F32 CPU dot products. Keep im2col and the
++    // original weights in F16, widening only the right operand for CPU.
++    ggml_tensor * audio_conv(ggml_tensor * kernel, ggml_tensor * input, int stride) {
++        if (!ggml_backend_is_cpu(ctx->backend) || kernel->type != GGML_TYPE_F16) {
++            return ggml_conv_1d_ph(ctx0, kernel, input, stride, 1);
++        }
++        auto * columns = ggml_im2col(ctx0, kernel, input, stride, 0, kernel->ne[0] / 2, 0,
++                                      1, 0, false, GGML_TYPE_F16);
++        auto * frames = ggml_reshape_2d(ctx0, columns, columns->ne[0], columns->ne[1] * columns->ne[2]);
++        auto * weights = ggml_reshape_2d(ctx0, kernel, kernel->ne[0] * kernel->ne[1], kernel->ne[2]);
++        auto * product = ggml_mul_mat(ctx0, frames, ggml_cast(ctx0, weights, GGML_TYPE_F32));
++        return ggml_reshape_3d(ctx0, product, columns->ne[1], kernel->ne[2], columns->ne[2]);
++    }
++
+     ggml_cgraph * build_whisper() {
+         
+@@ -457,10 +471,10 @@
+             
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audio_conv(model.whisper_e_conv_1_w, cur, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+             cur = ggml_gelu(ctx0, cur);
+             
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audio_conv(model.whisper_e_conv_2_w, cur, 2);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+             cur = ggml_gelu(ctx0, cur);

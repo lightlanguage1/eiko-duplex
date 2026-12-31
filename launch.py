@@ -1,5 +1,6 @@
 """Run the owned WSL model service and Windows audio gateway. O(1) control state."""
-import json
+import os
+import psutil
 from backend.paths import DISTRO
 import socket
 import subprocess
@@ -41,13 +42,22 @@ def await_service(child: subprocess.Popen, address: str, marker: bytes) -> None:
     raise TimeoutError(address)
 
 
+def runtime_settings() -> list[str]:
+    """Pass only resource controls to WSL. No shell expansion of environment values."""
+    names = ("EIKO_DEVICE", "EIKO_CONTEXT", "EIKO_GPU_ORDER", "EIKO_AUDIO_CPU")
+    free = psutil.virtual_memory().available // (1024 * 1024)
+    return [f"EIKO_HOST_FREE_MIB={free}", *(f"{key}={os.environ[key]}" for key in names if os.environ.get(key))]
+
+
 def start_engine() -> subprocess.Popen | None:
     """Resolve only our local WSL instance and the dual-GPU executable."""
     if responds(API+'/health', b'comni'):
         return None
     ensure_free(19095)
-    args = ['wsl.exe', *(['-d', DISTRO] if DISTRO else []), '--cd', str(ROOT), '--', 'bash', './inference.sh']
-    child = subprocess.Popen(args, cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
+    args = ['wsl.exe', *(['-d', DISTRO] if DISTRO else []), '--cd', str(ROOT), '--', 'env', *runtime_settings(), 'bash', './inference.sh']
+    with (ROOT / "engine-start.log").open("wb") as diagnostic:
+        child = subprocess.Popen(args, cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW,
+                                 stdout=diagnostic, stderr=diagnostic)
     await_service(child, API+'/health', b'comni')
     return child
 
