@@ -11,7 +11,7 @@ internal sealed partial class NativeLibrary : UserControl
         Paper=Color.FromArgb(16,17,19), Rule=Color.FromArgb(51,51,55);
     private static readonly HttpClient Client=new(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false})
         {BaseAddress=new Uri(WorkspacePaths.Library+"library/"),Timeout=TimeSpan.FromMinutes(10)};
-    private static string Root=>Path.Combine(WorkspacePaths.Project,"research_map");
+    private static string Root=>WorkspacePaths.MapRoot;
     private readonly string section;
     private readonly Action<int,int> pin;
     private readonly List<Entry> catalog=[];

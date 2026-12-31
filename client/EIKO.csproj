@@ -10,7 +10,7 @@
     <NoWin32Manifest>false</NoWin32Manifest>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <AssemblyName>EIKO.Native</AssemblyName>
-    <PublishDir>$(MSBuildProjectDirectory)\bin\bundle\</PublishDir>
+    <PublishDir>$(MSBuildProjectDirectory)\bin\desktop\</PublishDir>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="CaleSources.json.gz" LogicalName="CaleSources" />

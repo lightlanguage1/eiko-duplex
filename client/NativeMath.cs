@@ -31,10 +31,39 @@ internal sealed class NativeMath : UserControl
     private static readonly Lazy<Curve> Kernel=new(LoadKernel);
     private static Curve LoadKernel()
     {
-        var path=Path.Combine(WorkspacePaths.Project,"research_map","offline","curve_engine.dll");
+        var path=Path.Combine(WorkspacePaths.MapRoot,"offline","curve_engine.dll");
+        if(!File.Exists(path))return SamplePortable;
         var handle=System.Runtime.InteropServices.NativeLibrary.Load(path);
         var entry=System.Runtime.InteropServices.NativeLibrary.GetExport(handle,"eiko_curve_v1");
         return Marshal.GetDelegateForFunctionPointer<Curve>(entry);
+    }
+
+    /// <summary>Equivalent curves for standalone installations without the optional Rust library. O(samples).</summary>
+    private static int SamplePortable(int kind,double[] values,double[] output,nuint size)
+    {
+        int count=checked((int)size);
+        for(int i=0;i<count;i++){
+            double fraction=i/(double)(count-1);
+            (output[i],output[i+count])=EvaluatePair(kind,values,fraction);
+        }
+        (output[^2],output[^1])=EvaluatePair(kind,values,kind>=2?values[2]:1);
+        return 0;
+    }
+
+    private static (double,double) EvaluatePair(int kind,double[] values,double fraction)
+    {
+        double units=values[0]*values[1]*fraction;
+        if(kind==0){
+            double gib=2*units*values[2]*values[3]*values[4]/(8d*1024*1024*1024);
+            return (gib*values[5],gib*16);
+        }
+        if(kind==1)return (3*units*values[2]/1e6,3*units*values[3]/1e6);
+        if(kind==2){
+            var (sine,cosine)=Math.SinCos(fraction*Math.PI/2);
+            return ((1-fraction)*values[0]+fraction*values[1],cosine*values[0]+sine*values[1]);
+        }
+        double probability=1/(1+Math.Exp((values[1]-values[0])/(.05+4.95*fraction)));
+        return (probability,1-probability);
     }
 
     internal NativeMath()

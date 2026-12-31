@@ -52,10 +52,11 @@ internal static class LocalServices
     /// <summary>Check for a running model inside the project's own WSL distribution.</summary>
     private static bool HasEngine()
     {
-        var distro=Environment.GetEnvironmentVariable("EIKO_DISTRO") ?? "SML-Omni";
+        var distro=WorkspacePaths.Distro;
         var options=new ProcessStartInfo("wsl.exe")
             { UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true };
-        foreach(string arg in new[]{"-d",distro,"--","pgrep","-f","^(.*/)?llama-omni-server( |$)"})
+        if(!string.IsNullOrWhiteSpace(distro)){options.ArgumentList.Add("-d");options.ArgumentList.Add(distro);}
+        foreach(string arg in new[]{"--","pgrep","-f","^(.*/)?llama-omni-server( |$)"})
             options.ArgumentList.Add(arg);
         using var probe=Process.Start(options)!;
         if (!probe.WaitForExit(10000) || probe.ExitCode > 1 || probe.ExitCode < 0)
@@ -77,10 +78,10 @@ internal static class LocalServices
     /// <summary>Keep worker ownership with the existing Python launcher.</summary>
     private static Process StartLauncher()
     {
-        string python = Environment.GetEnvironmentVariable("EIKO_PYTHON") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            @"Programs\Python\Python310\python.exe");
-        return Process.Start(new ProcessStartInfo(python, "-B launch.py")
-            { WorkingDirectory = FindRoot(), UseShellExecute = false, CreateNoWindow = true })!;
+        var options=new ProcessStartInfo(WorkspacePaths.Python,"-B launch.py"){
+            WorkingDirectory=FindRoot(),UseShellExecute=false,CreateNoWindow=true};
+        options.Environment["EIKO_RESEARCH_MAP"]=WorkspacePaths.MapRoot;
+        return Process.Start(options)!;
     }
 
     /// <summary>Connect once, without automatic restarts or service shutdown on exit.</summary>

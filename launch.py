@@ -1,6 +1,6 @@
 """Run the owned WSL model service and Windows audio gateway. O(1) control state."""
 import json
-import os
+from backend.paths import DISTRO
 import socket
 import subprocess
 import sys
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent
 UI = 'http://127.0.0.1:8797'
 API = 'http://127.0.0.1:19095'
 CLIENT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-DISTRO = os.environ.get("EIKO_DISTRO", "SML-Omni")
+
 
 
 def responds(address: str, marker: bytes) -> bool:
@@ -46,7 +46,7 @@ def start_engine() -> subprocess.Popen | None:
     if responds(API+'/health', b'comni'):
         return None
     ensure_free(19095)
-    args = ['wsl.exe', '-d', DISTRO, '--cd', str(ROOT), '--', 'bash', './inference.sh']
+    args = ['wsl.exe', *(['-d', DISTRO] if DISTRO else []), '--cd', str(ROOT), '--', 'bash', './inference.sh']
     child = subprocess.Popen(args, cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
     await_service(child, API+'/health', b'comni')
     return child
@@ -67,8 +67,8 @@ def start_gateway() -> subprocess.Popen | None:
 def main() -> None:
     """Keep the launcher alive for Windows process ownership."""
     if '--open' in sys.argv:
-        home = Path(os.environ.get("EIKO_RESEARCH_MAP", r"F:\研究\stream-memory-lab\research_map")).parent
-        subprocess.Popen([str(home / "EIKO.exe"), "--home"], cwd=home)
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File",
+                        str(ROOT / "client" / "Desktop.ps1"), "-Action", "Open"], cwd=ROOT, check=True)
         return
     workers = [worker for worker in (start_engine(), start_gateway()) if worker]
     print(UI, flush=True)

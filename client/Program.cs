@@ -33,7 +33,7 @@ internal static class Program
         timer.Start();
         _ = window.Handle;
         using var pipe=new DesktopControl(window);
-        if (home) window.ShowHome(shelf?"shelf":chat?"chat":"start");
+        if (home) window.ShowHome(shelf?"shelf":chat?"chat":WorkspacePaths.HasResearch?"start":"bench");
         else
         {
             if (!args.Contains("--hidden")) window.Show();

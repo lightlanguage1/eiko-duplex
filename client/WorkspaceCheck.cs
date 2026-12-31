@@ -26,6 +26,16 @@ internal sealed partial class WorkspaceHome
 
     private async Task CheckViews()
     {
+        if(Environment.GetEnvironmentVariable("EIKO_VERIFY_SCOPE")=="portable"){
+            if(WorkspacePaths.HasResearch)throw new IOException("Expected standalone mode");
+            await SwitchPage("bench");
+            ((NativeBench)current!).CheckCale();
+            await SwitchPage("mathlab");
+            var chart=(NativeMath)current!;
+            for(int i=0;i<4;i++){chart.Choose(i);Report(chart.Metric);}
+            Report("PASS standalone Cale and math");
+            return;
+        }
         if(Environment.GetEnvironmentVariable("EIKO_VERIFY_SCOPE")=="transitions"){
             await SwitchPage("bench");
             var console=(NativeBench)current!;

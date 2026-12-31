@@ -2,6 +2,8 @@
 # Rebuild only the duplex target. Preparation O(source bytes), verification O(two files).
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$root/engine-paths.sh"
+resolve_engine_paths "$root"
 src="$root/engine"
 build="${EIKO_BUILD_DIR:-$root/build}"
 revision="$(tr -d '[:space:]' < "$root/engine.commit")"
@@ -30,10 +32,6 @@ prepare_source() {
 }
 
 compile_server() {
-    if [[ -x /opt/cuda/bin/nvcc ]]; then
-        export PATH="/opt/cuda/bin:$PATH"
-        export LD_LIBRARY_PATH="/opt/cuda/lib:${LD_LIBRARY_PATH:-/usr/lib/wsl/lib}"
-    fi
     cmake -S "$src" -B "$build" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES='75-real;86-real' \
         -DCMAKE_CUDA_FLAGS_RELEASE='-O2 -DNDEBUG' \

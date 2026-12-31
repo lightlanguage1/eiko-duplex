@@ -129,7 +129,7 @@ internal sealed partial class NativeBench : UserControl
 
     internal async Task LoadAsync()
     {
-        await SelectTab(0);
+        await SelectTab(WorkspacePaths.HasResearch?0:6);
         if(!IsDisposed)timer.Start();
     }
 

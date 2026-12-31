@@ -6,7 +6,7 @@ $target=Get-CimInstance Win32_Process -Filter "ProcessId=$GatewayId"
 if (!$target -or $target.CommandLine -notmatch 'python.exe"? -B gateway\.py\s*$') {throw "Unexpected gateway"}
 $python=$target.ExecutablePath
 Set-Location $root
-& $python -B -c "import gateway,actions;print('Registered tools:',len(actions.TOOLS))"
+& $python -B -c "import gateway;from backend import actions;print('Registered tools:',len(actions.TOOLS))"
 if ($LASTEXITCODE) { throw "Gateway preflight failed" }
 
 function Test-EikoIdle {
@@ -24,28 +24,35 @@ function Test-EikoOwner {
     return (& $python -B -c "import pathlib,psutil; print(int(pathlib.Path(psutil.Process($GatewayId).cwd()).resolve()==pathlib.Path.cwd().resolve()))") -eq '1'
 }
 
+$distro=& $python -B -c "from backend.paths import DISTRO;print(DISTRO)"
+if ($LASTEXITCODE) {throw 'Cannot resolve WSL settings'}
+$distribution=@()
+if ($distro) {$distribution=@('-d',$distro)}
 function Get-EngineIdentity {
-    $directory=& wsl.exe -d SML-Omni --cd "$root" -- pwd
-    $location=& wsl.exe -d SML-Omni -- readlink "/proc/$EngineId/cwd"
-    $binary=& wsl.exe -d SML-Omni -- readlink "/proc/$EngineId/exe"
-    $arguments=& wsl.exe -d SML-Omni -- ps -p "$EngineId" -o args=
-    if (!$directory -or $location -ne $directory -or $binary -notmatch '^/opt/build/bin/llama-omni-server( \(deleted\))?$' -or
+    $directory=& wsl.exe @distribution --cd "$root" -- pwd
+    $location=& wsl.exe @distribution -- readlink "/proc/$EngineId/cwd"
+    $binary=& wsl.exe @distribution -- readlink "/proc/$EngineId/exe"
+    $arguments=& wsl.exe @distribution -- ps -p "$EngineId" -o args=
+    $probe=@(& wsl.exe @distribution --cd "$root" -- bash ./inference.sh --check)
+    if ($LASTEXITCODE -or $probe[0] -notmatch '^Server: (.+)$') {throw 'Cannot resolve engine'}
+    $expected=& wsl.exe @distribution --cd "$root" -- readlink -f -- $Matches[1]
+    if (!$expected -or !$directory -or $location -ne $directory -or ($binary -replace ' \(deleted\)$','') -cne $expected -or
         $arguments -notmatch 'MiniCPM-o-5_5-Q4_K_M\.gguf .*--port 19095\b') {throw 'Unknown engine'}
-    $entry=& wsl.exe -d SML-Omni -- cat /proc/net/tcp | Where-Object {$_ -match '0100007F:4A97\s+\S+\s+0A\s'}
+    $entry=& wsl.exe @distribution -- cat /proc/net/tcp | Where-Object {$_ -match '0100007F:4A97\s+\S+\s+0A\s'}
     if (!$entry) {throw 'No engine listener'}
     $inode=($entry.Trim() -split '\s+')[9]
-    $links=& wsl.exe -d SML-Omni -- ls -l "/proc/$EngineId/fd"
+    $links=& wsl.exe @distribution -- ls -l "/proc/$EngineId/fd"
     if (!($links -match [regex]::Escape("socket:[$inode]"))) {throw 'Listener owner mismatch'}
-    return ((& wsl.exe -d SML-Omni -- cat "/proc/$EngineId/stat") -split '\s+')[21]
+    return ((& wsl.exe @distribution -- cat "/proc/$EngineId/stat") -split '\s+')[21]
 }
 
 function Update-IdleEngine {
     if ((Get-EngineIdentity) -ne $identity -or !(Test-EikoIdle)) {throw 'Engine changed or busy'}
-    & wsl.exe -d SML-Omni -- kill -TERM "$EngineId"
+    & wsl.exe @distribution -- kill -TERM "$EngineId"
     if ($LASTEXITCODE) {throw 'Could not stop idle engine'}
     for ($attempt=0; $attempt -lt 45; $attempt++) {
         Start-Sleep -Seconds 1
-        & wsl.exe -d SML-Omni -- test -d "/proc/$EngineId"
+        & wsl.exe @distribution -- test -d "/proc/$EngineId"
         if ($LASTEXITCODE -eq 1) {break}
     }
     if ($LASTEXITCODE -ne 1) {throw 'Previous engine did not exit'}
@@ -56,7 +63,7 @@ function Update-IdleEngine {
 
 if ($EngineId) {
     $identity=Get-EngineIdentity
-    & wsl.exe -d SML-Omni --cd "$root" -- bash ./inference.sh --check
+    & wsl.exe @distribution --cd "$root" -- bash ./inference.sh --check
     if ($LASTEXITCODE -or !$identity) {throw 'Engine preflight failed'}
 }
 if (!(Test-EikoOwner)) {throw "Gateway owner or directory changed"}

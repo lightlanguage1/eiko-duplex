@@ -9,7 +9,7 @@ internal sealed class NativeCases:UserControl
     {
         public override string ToString()=>Question;
     }
-    private static readonly string Folder=Path.Combine(WorkspacePaths.Project,"research_map","cases");
+    private static readonly string Folder=Path.Combine(WorkspacePaths.MapRoot,"cases");
     private static JsonElement ReadFile(string name)=>JsonSerializer.Deserialize<JsonElement>(
         File.ReadAllText(Path.Combine(Folder,name+".json")));
     private readonly JsonElement results=ReadFile("results"),labels=ReadFile("labels");
@@ -103,7 +103,7 @@ internal sealed class NativeCases:UserControl
     {
         if(!Regex.IsMatch(row.Topic,"^[a-z0-9_]+$")||!Regex.IsMatch(row.Name,"^check_[a-z0-9_]+$"))
             throw new InvalidDataException("算例名称无效");
-        var options=new ProcessStartInfo(Path.Combine(WorkspacePaths.Project,@".venv\Scripts\python.exe")){
+        var options=new ProcessStartInfo(WorkspacePaths.ResearchPython){
             WorkingDirectory=Folder,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
         options.ArgumentList.Add("-B");options.ArgumentList.Add("-c");
         options.ArgumentList.Add("import sys,json,runpy,torch;torch.set_num_threads(1);print(json.dumps(runpy.run_path(sys.argv[1])[sys.argv[2]](),allow_nan=False))");

@@ -137,7 +137,9 @@ internal sealed partial class WorkspaceHome
 
     private async Task LoadView(string key)
     {
-        if(key=="bench")await EnsureBench();
+        if(key=="bench"&&HasResearch)await EnsureBench();
+        else if(key=="lab"&&!File.Exists(Path.Combine(MapRoot,"cases","index.json")))
+            throw new IOException("未安装本地算例。请通过 EIKO_RESEARCH_MAP 指定含 cases 的研究库。");
         else if(key is "chat" or "shelf" or "home" or "journal")await EnsureLibrary();
         if(IsDisposed)return;
         var view=CreateView(key);

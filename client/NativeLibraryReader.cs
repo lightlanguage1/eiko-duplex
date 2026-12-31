@@ -196,8 +196,7 @@ internal sealed partial class NativeLibrary
     // Existing offline PyMuPDF decodes one bounded page in memory. No script or PDF written.
     private static async Task<Bitmap> Rasterize(byte[] bytes,int page,Action<PageWord[]> acceptWords)
     {
-        string python=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            @"Programs\Python\Python310\python.exe");
+        string python=WorkspacePaths.Python;
         var options=new ProcessStartInfo(python){UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
         options.ArgumentList.Add("-I");options.ArgumentList.Add("-B");options.ArgumentList.Add("-c");

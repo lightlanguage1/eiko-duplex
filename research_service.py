@@ -1,6 +1,8 @@
 """Start or reuse the local research service. O(process count) on cold start only."""
 import asyncio
 import json
+import os
+import sys
 import logging
 import socket
 import subprocess
@@ -47,6 +49,7 @@ def has_worker() -> bool:
 def launch_library() -> subprocess.Popen:
     """Use the original virtual environment without launching a second inference model."""
     python=MAP_ROOT.parent/".venv"/"Scripts"/"python.exe"
+    python=Path(os.environ.get("EIKO_RESEARCH_PYTHON") or (python if python.is_file() else sys.executable))
     if not python.is_file() or not (MAP_ROOT/"chat_local.py").is_file():
         raise FileNotFoundError("研究库入口或原有虚拟环境不可用")
     with socket.socket() as probe:

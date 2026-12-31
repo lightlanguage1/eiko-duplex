@@ -11,7 +11,7 @@ from threading import Event
 
 from backend.operations import schema
 
-MAP_ROOT = Path(os.environ.get("EIKO_RESEARCH_MAP",r"F:\研究\stream-memory-lab\research_map"))
+from backend.paths import MAP_ROOT
 LIMIT = 1650
 TIMEOUT = 25
 INDEX = {"type":"integer","minimum":1,"maximum":999999}

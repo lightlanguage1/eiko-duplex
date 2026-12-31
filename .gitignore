@@ -8,6 +8,7 @@
 !/model-manifest.json
 !/inference.sh
 !/build-engine.sh
+!/engine-paths.sh
 !/start.cmd
 !/build_private_uia.ps1
 !/private_uia.cs
@@ -28,6 +29,7 @@
 !/client/graphics/
 !/client/graphics/*.cs
 !/client/Apply-Update.cmd
+!/client/Desktop.ps1
 !/client/UpdateAfterExit.ps1
 !/docs/session_journal.md
 !/benchmarks/
